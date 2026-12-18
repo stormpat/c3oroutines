@@ -1,0 +1,77 @@
+module chan_test;
+import coro, coro::chan;
+
+alias IntChan = Chan{int};
+
+IntChan ch;
+int sum;
+
+fn void producer(void* arg)
+{
+	for (int i = 1; i <= 5; i++) ch.send(i);
+	ch.close();
+}
+
+fn void consumer(void* arg)
+{
+	while (try v = ch.recv()) sum += v;
+}
+
+fn void run_pair(sz capacity, bool consumer_first)
+{
+	ch.init(capacity);
+	defer ch.free();
+	sum = 0;
+	if (consumer_first) coro::spawn(&consumer, null)!!;
+	coro::spawn(&producer, null)!!;
+	if (!consumer_first) coro::spawn(&consumer, null)!!;
+	coro::run()!!;
+	assert(sum == 15);
+}
+
+// Each case forces a different path: receiver parked first, sender parked first, buffer full.
+fn void test_unbuffered_receiver_waits() @test => run_pair(0, true);
+fn void test_unbuffered_sender_waits() @test => run_pair(0, false);
+fn void test_buffered_sender_waits_when_full() @test => run_pair(1, false);
+fn void test_buffered_roomy() @test => run_pair(8, true);
+
+fn void test_buffered_send_without_tasks() @test
+{
+	IntChan c;
+	c.init(2);
+	defer c.free();
+	c.send(1);
+	c.send(2);
+	assert(c.recv()!! == 1);
+	assert(c.recv()!! == 2);
+	c.close();
+	assert(@catch(c.recv()) == coro::CHANNEL_CLOSED);
+}
+
+fn void waiter(void* arg)
+{
+	if (catch err = ch.recv()) sum = err == coro::CHANNEL_CLOSED ? -1 : -2;
+}
+
+fn void closer(void* arg) => ch.close();
+
+fn void test_close_wakes_receiver() @test
+{
+	ch.init();
+	defer ch.free();
+	sum = 0;
+	coro::spawn(&waiter, null)!!;
+	coro::spawn(&closer, null)!!;
+	coro::run()!!;
+	assert(sum == -1);
+}
+
+fn void test_deadlock_detected() @test
+{
+	ch.init();
+	defer ch.free();
+	coro::spawn(&consumer, null)!!;
+	assert(@catch(coro::run()) == coro::DEADLOCK);
+	ch.close(); // wakes the parked consumer, which then finishes
+	coro::run()!!;
+}

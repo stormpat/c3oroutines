@@ -35,7 +35,35 @@ fn Coro* Queue.pop(&self)
 	return c;
 }
 
+faultdef DEADLOCK, CHANNEL_CLOSED;
+
 Queue run_queue @private;
+usz parked_count @private;
+
+<*
+ Takes the current task off the run queue until someone calls ready() on it.
+
+ @require current() != null : "park() called outside a task"
+*>
+fn void park()
+{
+	Coro* c = current();
+	c.parked = true;
+	parked_count++;
+	yield();
+}
+
+<*
+ Puts a parked task back on the run queue.
+
+ @require c.parked : "ready() on a task that isn't parked"
+*>
+fn void ready(Coro* c)
+{
+	c.parked = false;
+	parked_count--;
+	run_queue.push(c);
+}
 
 <*
  Starts func(arg) as a new task. It first runs on run()'s next turn, also when spawned from inside a task.
@@ -53,16 +81,20 @@ fn void? spawn(CoroFn func, void* arg, sz stack_size = DEFAULT_STACK_SIZE)
 
 <*
  Runs tasks round robin until none are left, freeing each one as it finishes.
+ Returns DEADLOCK when every remaining task is parked, like Go's "all goroutines are asleep".
+ The tasks stay parked: wake one (say, close its channel) and call run() again.
 
  @require current() == null : "run() called from inside a coroutine"
 *>
-fn void run()
+fn void? run()
 {
 	while (true)
 	{
 		Coro* c = run_queue.pop();
+		if (!c && parked_count) return DEADLOCK~;
 		if (!c) return;
 		c.resume();
+		if (c.parked) continue;
 		if (!c.done)
 		{
 			run_queue.push(c);

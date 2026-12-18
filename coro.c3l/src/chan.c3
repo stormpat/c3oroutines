@@ -1,0 +1,106 @@
+<*
+ Go-style channel. Capacity 0 is unbuffered: send waits until a receiver takes the value.
+ recv() returns coro::CHANNEL_CLOSED once the channel is closed and drained.
+
+ shortcut: no locks, single-threaded only; needs a mutex once tasks run on worker threads.
+ shortcut: one wait slot per task (Coro.xfer); select needs a separate waiter per channel.
+*>
+module coro::chan <Type>;
+import coro;
+
+struct Chan
+{
+	Type[] buf;
+	sz head;
+	sz len;
+	Queue senders;
+	Queue receivers;
+	bool closed;
+}
+
+fn void Chan.init(&self, sz capacity = 0)
+{
+	*self = { };
+	if (capacity) self.buf = mem::new_array(Type, capacity);
+}
+
+fn void Chan.free(&self) => mem::free(self.buf.ptr);
+
+<*
+ Sends value. Parks while there is no waiting receiver and no buffer space.
+*>
+fn void Chan.send(&self, Type value)
+{
+	if (self.closed) abort("send on closed channel");
+	Coro* r = self.receivers.pop();
+	if (r)
+	{
+		*(Type*)r.xfer = value;
+		r.xfer_ok = true;
+		coro::ready(r);
+		return;
+	}
+	if (self.len < self.buf.len)
+	{
+		self.buf[(self.head + self.len) % self.buf.len] = value;
+		self.len++;
+		return;
+	}
+	Coro* me = coro::current();
+	me.xfer = &value;
+	me.xfer_ok = false;
+	self.senders.push(me);
+	coro::park();
+	if (!me.xfer_ok) abort("send on closed channel");
+}
+
+<*
+ Receives a value. Parks while the channel is empty and open.
+*>
+fn Type? Chan.recv(&self)
+{
+	if (self.len)
+	{
+		Type value = self.buf[self.head];
+		self.head = (self.head + 1) % self.buf.len;
+		self.len--;
+		// The freed slot goes to the longest-waiting sender.
+		Coro* s = self.senders.pop();
+		if (s)
+		{
+			self.buf[(self.head + self.len) % self.buf.len] = *(Type*)s.xfer;
+			self.len++;
+			s.xfer_ok = true;
+			coro::ready(s);
+		}
+		return value;
+	}
+	Coro* s = self.senders.pop();
+	if (s)
+	{
+		s.xfer_ok = true;
+		coro::ready(s);
+		return *(Type*)s.xfer;
+	}
+	if (self.closed) return coro::CHANNEL_CLOSED~;
+	Type value;
+	Coro* me = coro::current();
+	me.xfer = &value;
+	me.xfer_ok = false;
+	self.receivers.push(me);
+	coro::park();
+	if (!me.xfer_ok) return coro::CHANNEL_CLOSED~;
+	return value;
+}
+
+<*
+ Closes the channel. Buffered values can still be received; waiting receivers get CHANNEL_CLOSED.
+*>
+fn void Chan.close(&self)
+{
+	if (self.closed) abort("close of closed channel");
+	self.closed = true;
+	for (Coro* c = self.receivers.pop(); c; c = self.receivers.pop()) coro::ready(c);
+	// Woken senders see xfer_ok == false and abort, like Go's panic.
+	for (Coro* c = self.senders.pop(); c; c = self.senders.pop()) coro::ready(c);
+}

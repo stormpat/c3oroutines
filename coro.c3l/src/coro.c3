@@ -22,6 +22,9 @@ struct Coro
 	VirtualMemory stack;
 	bool running;
 	bool done;
+	bool parked;
+	void* xfer; // channel value slot while parked in send/recv
+	bool xfer_ok; // false when woken by close
 }
 
 tlocal Coro* tls_current @private;
@@ -56,15 +59,15 @@ fn void? Coro.init(&self, CoroFn func, void* arg, sz stack_size = DEFAULT_STACK_
 		$case env::AARCH64:
 			ulong* frame = top - 20;
 			mem::clear(frame, 20 * ulong::size);
-			frame[0] = (ulong)(uptr)self;       // x19: arg for entry
-			frame[1] = (ulong)(uptr)&entry;     // x20: function to call
+			frame[0] = (ulong)(uptr)self; // x19: arg for entry
+			frame[1] = (ulong)(uptr)&entry; // x20: function to call
 			frame[11] = (ulong)(uptr)&trampoline; // x30: return address
 		$case env::X86_64:
 			ulong* frame = top - 8;
 			mem::clear(frame, 8 * ulong::size);
-			frame[0] = 0x037F_00001F80;          // default x87 control word and MXCSR
-			frame[4] = (ulong)(uptr)&entry;     // r12: function to call
-			frame[5] = (ulong)(uptr)self;       // rbx: arg for entry
+			frame[0] = 0x037F_00001F80; // default x87 control word and MXCSR
+			frame[4] = (ulong)(uptr)&entry; // r12: function to call
+			frame[5] = (ulong)(uptr)self; // rbx: arg for entry
 			frame[7] = (ulong)(uptr)&trampoline; // return address
 		$default:
 			unsupported("c3oroutines needs aarch64 or x86_64");

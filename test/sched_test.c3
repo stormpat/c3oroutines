@@ -30,8 +30,8 @@ fn void test_round_robin() @test
 	coro::spawn(&job, &a)!!;
 	coro::spawn(&job, &b)!!;
 	coro::spawn(&job, &c)!!;
-	coro::run();
-	assert(trace[:trace_len] == (int[]){ 1, 2, 3, 1, 3, 1 });
+	coro::run()!!;
+	assert(trace[:trace_len] == (int[]) { 1, 2, 3, 1, 3, 1 });
 	assert(coro::current() == null);
 }
 
@@ -49,11 +49,11 @@ fn void test_spawn_from_task() @test
 {
 	trace_len = 0;
 	coro::spawn(&parent, null)!!;
-	coro::run();
-	assert(trace[:trace_len] == (int[]){ 8, 9, 8, 9 });
+	coro::run()!!;
+	assert(trace[:trace_len] == (int[]) { 8, 9, 8, 9 });
 }
 
 fn void test_run_with_nothing_queued() @test
 {
-	coro::run();
+	coro::run()!!;
 }
