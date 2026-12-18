@@ -5,7 +5,7 @@
  worker threads at any yield. Never yield inside @pool(); give each coroutine its own temp allocator when needed.
 *>
 module coro;
-import std::core::mem::vm, std::thread;
+import std::core::mem::vm, std::thread, std::collections::list, std::sort;
 
 alias CoroFn = fn void(void* arg);
 
@@ -29,15 +29,21 @@ struct Coro
 	bool xfer_ok; // false when woken by close
 }
 
-// Freed default-size stacks, reused by the next init() to skip mmap/mprotect/munmap.
-// shortcut: one global cache behind a mutex, and cached stacks keep their touched pages (up to 16 MB);
-// Go keeps a cache per worker and returns memory to the OS in the background.
-const int MAX_CACHED_STACKS @private = 256;
+// Freed default-size stacks, reused by the next init() to skip mmap/mprotect/munmap. munmap is the
+// costly one (a TLB flush on every core), so the cache grows without limit and trim_stacks() unmaps it.
+// shortcut: one global cache behind a mutex, and memory only goes back to the OS when run() returns,
+// so a long-running server keeps its peak; Go returns memory in the background.
+const int KEPT_STACKS @private = 256;
+// One mmap per 64 stacks (5 MB of address space) instead of one per stack, for bursts of spawns.
+const int STACK_BATCH @private = 64;
 Mutex stack_lock @private;
-VirtualMemory[MAX_CACHED_STACKS] stack_cache @private;
-int cached_stacks @private;
+List{VirtualMemory} stack_cache @private;
 
-fn void init_stacks() @init @private => stack_lock.init()!!;
+fn void init_stacks() @init @private
+{
+	stack_lock.init()!!;
+	stack_cache.init(&allocators::LIBC_ALLOCATOR);
+}
 
 tlocal Coro* tls_current @private;
 
@@ -118,17 +124,41 @@ fn bool Coro.is_done(&self) => self.done;
 fn void Coro.free(&self)
 {
 	VirtualMemory stack = self.stack;
-	if (stack.size == DEFAULT_STACK_SIZE + mem::os_pagesize())
+	if (stack.size != DEFAULT_STACK_SIZE + mem::os_pagesize())
 	{
-		stack_lock.lock();
-		defer stack_lock.unlock();
-		if (cached_stacks < MAX_CACHED_STACKS)
-		{
-			stack_cache[cached_stacks++] = stack;
-			return;
-		}
+		(void)stack.destroy();
+		return;
 	}
-	(void)stack.destroy();
+	stack_lock.lock();
+	defer stack_lock.unlock();
+	stack_cache.push(stack);
+}
+
+// Keeps KEPT_STACKS cached stacks and unmaps the rest, with one munmap per run of adjacent stacks.
+fn void trim_stacks() @private
+{
+	stack_lock.lock();
+	defer stack_lock.unlock();
+	if (stack_cache.len() <= KEPT_STACKS) return;
+	VirtualMemory[] all = stack_cache.array_view();
+	mergesort(
+		all,
+		fn int (VirtualMemory a, VirtualMemory b) => a.ptr < b.ptr ? -1 : (int)(a.ptr > b.ptr),
+		buffer_allocator: task_heap()
+	);
+	VirtualMemory span = all[KEPT_STACKS];
+	foreach (s : all[KEPT_STACKS + 1..])
+	{
+		if (s.ptr == span.ptr + span.size)
+		{
+			span.size += s.size;
+			continue;
+		}
+		(void)span.destroy();
+		span = s;
+	}
+	(void)span.destroy();
+	stack_cache.size = KEPT_STACKS;
 }
 
 // A stack with a guard page below it, from the cache when the size is the default.
@@ -138,7 +168,8 @@ fn VirtualMemory? new_stack(sz stack_size) @private
 	{
 		stack_lock.lock();
 		defer stack_lock.unlock();
-		if (cached_stacks) return stack_cache[--cached_stacks];
+		if (try stack = stack_cache.pop()) return stack;
+		return new_batch();
 	}
 	sz page = mem::os_pagesize();
 	VirtualMemory stack = vm::virtual_alloc(stack_size + page, READWRITE)!;
@@ -148,6 +179,27 @@ fn VirtualMemory? new_stack(sz stack_size) @private
 		return err~;
 	}
 	return stack;
+}
+
+// Maps STACK_BATCH default stacks at once and caches all but the one it returns.
+// munmap works on part of a mapping, so stacks of a batch can be unmapped on their own or together.
+fn VirtualMemory? new_batch() @private
+{
+	sz size = DEFAULT_STACK_SIZE + mem::os_pagesize();
+	VirtualMemory batch = vm::virtual_alloc(size * STACK_BATCH, READWRITE)!;
+	for (int i = 0; i < STACK_BATCH; i++)
+	{
+		VirtualMemory stack = { batch.ptr + i * size, size, READWRITE };
+		if (catch err = stack.protect(0, mem::os_pagesize(), PROTECTED))
+		{
+			// Unmap the stacks not guarded yet; stack 0 and the cached ones stay valid.
+			(void)vm::release(stack.ptr, size * (sz)(STACK_BATCH - i));
+			if (!i) return err~;
+			break;
+		}
+		if (i) stack_cache.push(stack);
+	}
+	return { batch.ptr, size, READWRITE };
 }
 
 fn void entry(Coro* c) @private

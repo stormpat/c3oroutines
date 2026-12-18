@@ -245,6 +245,7 @@ fn void? run(int workers = 0)
 
 	worker(&procs[0]);
 	foreach (t : threads[:started]) (void)t.join();
+	trim_stacks();
 	if (deadlocked) return DEADLOCK~;
 }
 

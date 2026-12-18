@@ -1,5 +1,5 @@
 module coro_test;
-import coro;
+import coro @public; // @public: the stack cache tests reach trim_stacks
 
 fn void count(void* arg)
 {
@@ -107,4 +107,25 @@ fn void test_stack_reused() @test
 	big.init(&count, &n, 128 * 1024)!!; // other sizes skip the cache
 	assert(big.stack.ptr != first);
 	big.free();
+}
+
+// Past KEPT_STACKS, trim_stacks() unmaps the extra stacks; the kept ones still run coroutines.
+fn void test_stack_trim() @test
+{
+	int n;
+	Coro[500] many;
+	foreach (&c : many) c.init(&count, &n)!!;
+	foreach (&c : many) c.free();
+	coro::trim_stacks();
+	assert(coro::stack_cache.len() == coro::KEPT_STACKS);
+
+	Coro[coro::KEPT_STACKS] kept;
+	foreach (&c : kept) c.init(&count, &n)!!;
+	n = 0;
+	foreach (&c : kept)
+	{
+		while (!c.is_done()) c.resume();
+		c.free();
+	}
+	assert(n == 3 * coro::KEPT_STACKS);
 }
