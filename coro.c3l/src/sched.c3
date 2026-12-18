@@ -112,6 +112,8 @@ fn void set_proc(Proc* p) @noinline @private => tls_proc = p;
 // The cost: the test runner's leak tracker no longer sees task structs.
 macro Allocator task_heap() @private => &allocators::LIBC_ALLOCATOR;
 
+const sz TEMP_POOL_SIZE @private = 256 * 1024; // std's default for the main thread
+
 fn void init_sched() @init @private
 {
 	sched_lock.init()!!;
@@ -236,7 +238,7 @@ fn void? run(int workers = 0)
 	sz started;
 	for (; started < threads.len; started++)
 	{
-		if (catch threads[started].create(&worker, &procs[started + 1])) break;
+		if (catch threads[started].create(&worker_thread, &procs[started + 1])) break;
 	}
 	active = (usz)started + 1;
 	sched_lock.unlock();
@@ -244,6 +246,16 @@ fn void? run(int workers = 0)
 	worker(&procs[0]);
 	foreach (t : threads[:started]) (void)t.join();
 	if (deadlocked) return DEADLOCK~;
+}
+
+// Gives the new thread a temp allocator like the main thread's. Tasks may still not yield inside @pool.
+fn int worker_thread(void* arg) @private
+{
+	@pool_init(task_heap(), TEMP_POOL_SIZE)
+	{
+		worker(arg);
+	};
+	return 0;
 }
 
 fn int worker(void* arg) @private

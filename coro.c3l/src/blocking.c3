@@ -48,7 +48,7 @@ fn void blocking(CoroFn func, void* arg)
 	if (job_count >= pool_idle && pool_threads < MAX_POOL_THREADS)
 	{
 		Thread t;
-		if (try t.create(&pool_worker, null))
+		if (try t.create(&pool_thread, null))
 		{
 			t.detach();
 			pool_threads++;
@@ -72,7 +72,17 @@ fn void blocking(CoroFn func, void* arg)
 	park(&pool_lock); // the worker releases pool_lock
 }
 
-fn int pool_worker(void* arg) @private
+// New threads get no temp allocator by default; std calls such as tcp::connect need one.
+fn int pool_thread(void* arg) @private
+{
+	@pool_init(task_heap(), TEMP_POOL_SIZE)
+	{
+		pool_worker();
+	};
+	return 0;
+}
+
+fn void pool_worker() @private
 {
 	pool_lock.lock();
 	while (true)
@@ -88,7 +98,10 @@ fn int pool_worker(void* arg) @private
 		job_count--;
 		pool_lock.unlock();
 		Job* job = c.xfer;
-		job.func(job.arg);
+		@pool()
+		{
+			job.func(job.arg);
+		}; // each job's temp allocations end with it
 		sched_lock.lock();
 		offloaded--;
 		wake(c);
