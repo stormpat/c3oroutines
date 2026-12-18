@@ -9,6 +9,7 @@ import std::core::mem::vm, std::thread;
 
 alias CoroFn = fn void(void* arg);
 
+// Pages are only backed by memory once touched, so a task that uses 4K costs 4K of RAM, not 64K.
 const sz DEFAULT_STACK_SIZE = 64 * 1024;
 
 struct Coro
@@ -28,6 +29,16 @@ struct Coro
 	bool xfer_ok; // false when woken by close
 }
 
+// Freed default-size stacks, reused by the next init() to skip mmap/mprotect/munmap.
+// shortcut: one global cache behind a mutex, and cached stacks keep their touched pages (up to 16 MB);
+// Go keeps a cache per worker and returns memory to the OS in the background.
+const int MAX_CACHED_STACKS = 256;
+Mutex stack_lock @private;
+VirtualMemory[MAX_CACHED_STACKS] stack_cache @private;
+int cached_stacks @private;
+
+fn void init_stacks() @init @private => stack_lock.init()!!;
+
 tlocal Coro* tls_current @private;
 
 // Thread-locals go through @noinline: the compiler may cache a thread-local's address
@@ -44,13 +55,7 @@ extern fn void trampoline() @cname("coro_trampoline");
 *>
 fn void? Coro.init(&self, CoroFn func, void* arg, sz stack_size = DEFAULT_STACK_SIZE)
 {
-	sz page = mem::os_pagesize();
-	VirtualMemory stack = vm::virtual_alloc(stack_size + page, READWRITE)!;
-	if (catch err = stack.protect(0, page, PROTECTED))
-	{
-		(void)stack.destroy();
-		return err~;
-	}
+	VirtualMemory stack = new_stack(stack_size)!;
 	*self = { .func = func, .arg = arg, .stack = stack };
 
 	// Fake the frame coro_switch pops, so the first switch "returns" into coro_trampoline.
@@ -112,7 +117,37 @@ fn bool Coro.is_done(&self) => self.done;
 *>
 fn void Coro.free(&self)
 {
-	(void)self.stack.destroy();
+	VirtualMemory stack = self.stack;
+	if (stack.size == DEFAULT_STACK_SIZE + mem::os_pagesize())
+	{
+		stack_lock.lock();
+		defer stack_lock.unlock();
+		if (cached_stacks < MAX_CACHED_STACKS)
+		{
+			stack_cache[cached_stacks++] = stack;
+			return;
+		}
+	}
+	(void)stack.destroy();
+}
+
+// A stack with a guard page below it, from the cache when the size is the default.
+fn VirtualMemory? new_stack(sz stack_size) @private
+{
+	if (stack_size == DEFAULT_STACK_SIZE)
+	{
+		stack_lock.lock();
+		defer stack_lock.unlock();
+		if (cached_stacks) return stack_cache[--cached_stacks];
+	}
+	sz page = mem::os_pagesize();
+	VirtualMemory stack = vm::virtual_alloc(stack_size + page, READWRITE)!;
+	if (catch err = stack.protect(0, page, PROTECTED))
+	{
+		(void)stack.destroy();
+		return err~;
+	}
+	return stack;
 }
 
 fn void entry(Coro* c) @private

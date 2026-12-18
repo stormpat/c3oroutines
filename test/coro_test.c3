@@ -84,3 +84,27 @@ fn void test_floats_survive_switch() @test
 	}
 	assert(a > 4.2499 && a < 4.2501);
 }
+
+// A freed default-size stack goes to the next init(); a reused stack still runs a coroutine from scratch.
+fn void test_stack_reused() @test
+{
+	int n;
+	Coro a;
+	a.init(&count, &n)!!;
+	void* first = a.stack.ptr;
+	a.resume(); // dirty the stack, then drop the coroutine half way
+	a.free();
+
+	Coro b;
+	b.init(&count, &n)!!;
+	defer b.free();
+	assert(b.stack.ptr == first);
+	n = 0;
+	while (!b.is_done()) b.resume();
+	assert(n == 3);
+
+	Coro big;
+	big.init(&count, &n, 128 * 1024)!!; // other sizes skip the cache
+	assert(big.stack.ptr != first);
+	big.free();
+}
