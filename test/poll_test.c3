@@ -1,0 +1,193 @@
+module poll_test;
+import std::time, std::os::posix, libc, coro, coro::chan;
+
+// coro::sleep_ms and coro::read/write park the task, so one worker can serve many waiters.
+
+fn void nap(void* arg) => coro::sleep_ms(30);
+
+fn void test_sleepers_share_one_worker() @test
+{
+	Clock start = clock::now();
+	for (int i = 0; i < 1000; i++) coro::spawn(&nap, null)!!;
+	coro::run(1)!!;
+	long ms = start.mark().to_ms();
+	assert(ms >= 30);
+	assert(ms < 150, "1000 sleeps took %d ms", ms); // std sleep would take 30 s
+}
+
+int[3] order;
+int order_len;
+
+fn void sleep_then_log(void* arg)
+{
+	int ms = (int)(iptr)arg;
+	coro::sleep_ms(ms);
+	order[order_len++] = ms;
+}
+
+fn void test_timers_fire_in_order() @test
+{
+	order_len = 0;
+	foreach (ms : (int[]) { 30, 10, 20 }) coro::spawn(&sleep_then_log, (void*)(iptr)ms)!!;
+	coro::run(1)!!;
+	assert(order == (int[3]) { 10, 20, 30 });
+}
+
+fn void test_sleep_outside_task() @test
+{
+	Clock start = clock::now();
+	coro::sleep_ms(5);
+	assert(start.mark().to_ms() >= 5);
+}
+
+// A task that only yields keeps the run queue busy; the timer must still fire.
+bool woke;
+
+fn void spinner(void* arg)
+{
+	while (!woke) coro::yield();
+}
+
+fn void sleeper(void* arg)
+{
+	coro::sleep_ms(10);
+	woke = true;
+}
+
+fn void test_timer_fires_while_queue_busy() @test
+{
+	foreach (workers : (int[]) { 1, 4 })
+	{
+		woke = false;
+		coro::spawn(&spinner, null)!!;
+		coro::spawn(&sleeper, null)!!;
+		coro::run(workers)!!;
+		assert(woke);
+	}
+}
+
+Chan{int} late;
+int got;
+
+fn void late_sender(void* arg)
+{
+	coro::sleep_ms(20);
+	late.send(42);
+}
+
+fn void early_receiver(void* arg) => got = late.recv()!!;
+
+fn void test_sleeping_sender_is_not_a_deadlock() @test
+{
+	foreach (workers : (int[]) { 1, 4 })
+	{
+		late.init()!!;
+		got = 0;
+		coro::spawn(&early_receiver, null)!!;
+		coro::spawn(&late_sender, null)!!;
+		coro::run(workers)!!;
+		late.free();
+		assert(got == 42);
+	}
+}
+
+// --- a pipe on one worker: the reader parks on the fd instead of blocking the thread ---
+
+const int CHUNKS = 200;
+const int CHUNK_SIZE = 1024; // 200 KB is well past the pipe buffer, so the writer parks too
+
+CInt[2] fds;
+long pipe_sum;
+
+fn void pipe_writer(void* arg)
+{
+	char[CHUNK_SIZE] chunk;
+	for (int i = 0; i < CHUNKS; i++)
+	{
+		chunk[..] = (char)i;
+		assert(coro::write(fds[1], &chunk)!! == CHUNK_SIZE);
+		if (i % 50 == 0) coro::sleep_ms(1);
+	}
+	libc::close(fds[1]);
+}
+
+fn void pipe_reader(void* arg)
+{
+	char[100] buf;
+	while (true)
+	{
+		sz n = coro::read(fds[0], &buf)!!;
+		if (!n) break;
+		foreach (c : buf[:n]) pipe_sum += c;
+	}
+	libc::close(fds[0]);
+}
+
+fn void test_pipe_on_one_worker() @test
+{
+	foreach (workers : (int[]) { 1, 4 })
+	{
+		assert(posix::pipe(&fds) == 0);
+		coro::nonblock(fds[0])!!;
+		coro::nonblock(fds[1])!!;
+		pipe_sum = 0;
+		coro::spawn(&pipe_reader, null)!!;
+		coro::spawn(&pipe_writer, null)!!;
+		coro::run(workers)!!;
+		long expected;
+		for (int i = 0; i < CHUNKS; i++) expected += (long)CHUNK_SIZE * (char)i;
+		assert(pipe_sum == expected);
+	}
+}
+
+// --- many pipes, sleeps and CPU work at once ---
+
+const int PAIRS = 32;
+
+CInt[2][PAIRS] pair_fds;
+Chan{long} echoed;
+
+fn long fib(long n) => n < 2 ? n : fib(n - 1) + fib(n - 2);
+
+// Sends fib(id) through its own pipe after a short sleep.
+fn void pair_writer(void* arg)
+{
+	int id = (int)(iptr)arg;
+	coro::sleep_ms(id % 5);
+	long v = fib(10 + (long)id % 10);
+	coro::write(pair_fds[id][1], ((char*)&v)[:long::size])!!;
+	libc::close(pair_fds[id][1]);
+}
+
+fn void pair_reader(void* arg)
+{
+	int id = (int)(iptr)arg;
+	char[long::size] back;
+	sz got_len;
+	while (got_len < back.len) got_len += coro::read(pair_fds[id][0], back[got_len..])!!;
+	libc::close(pair_fds[id][0]);
+	echoed.send(*(long*)&back);
+}
+
+fn void test_many_pipes_mixed() @test
+{
+	foreach (workers : (int[]) { 1, 4 })
+	{
+		echoed.init(PAIRS)!!;
+		long expected;
+		for (int i = 0; i < PAIRS; i++)
+		{
+			assert(posix::pipe(&pair_fds[i]) == 0);
+			coro::nonblock(pair_fds[i][0])!!;
+			coro::nonblock(pair_fds[i][1])!!;
+			coro::spawn(&pair_reader, (void*)(iptr)i)!!;
+			coro::spawn(&pair_writer, (void*)(iptr)i)!!;
+			expected += fib(10 + (long)i % 10);
+		}
+		coro::run(workers)!!;
+		long total;
+		for (int i = 0; i < PAIRS; i++) total += echoed.recv()!!;
+		echoed.free();
+		assert(total == expected);
+	}
+}

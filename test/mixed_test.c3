@@ -1,7 +1,7 @@
 module mixed_test;
 import std::io, std::thread, std::time, std::os::posix, libc, coro, coro::chan;
 
-// No timers or I/O poller yet: std sleep and blocking read/write hold their worker thread.
+// std sleep and plain libc read/write hold their worker thread (coro::sleep_ms/read/write don't).
 // These tests pin down that behaviour and mix it with CPU work and channels.
 
 fn long fib(long n) => n < 2 ? n : fib(n - 1) + fib(n - 2);
@@ -134,8 +134,8 @@ fn void pipe_reader(void* arg)
 	libc::close(fds[0]);
 }
 
-// The reader blocks its worker in read(), so this needs a second worker for the writer.
-// With one worker it would hang: that is the job of a future I/O poller.
+// Plain libc read() blocks the reader's worker, so this needs a second worker for the writer.
+// With one worker it would hang; coro::read() parks instead (see poll_test).
 fn void test_pipe_between_tasks() @test
 {
 	assert(posix::pipe(&fds) == 0);

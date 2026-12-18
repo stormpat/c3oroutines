@@ -45,6 +45,7 @@ ConditionVariable work_ready @private;
 Queue run_queue @private;
 usz parked_count @private;
 usz running_count @private; // tasks a worker has popped and not yet put back
+usz idle @private; // workers waiting on work_ready
 bool stopping @private;
 bool deadlocked @private;
 
@@ -56,6 +57,15 @@ fn void init_sched() @init @private
 {
 	sched_lock.init()!!;
 	work_ready.init()!!;
+	timers.init(task_heap());
+	if (poll_init()) abort("kqueue failed");
+}
+
+// Wakes a worker for a newly queued task. Called with sched_lock held.
+fn void notify() @private
+{
+	work_ready.signal();
+	if (polling && !idle) poll_wake();
 }
 
 <*
@@ -76,6 +86,15 @@ fn void park(Mutex* lock)
 	yield();
 }
 
+// park() for timers and fd waits: the caller holds sched_lock, which the worker unlocks after the switch.
+fn void park_locked(Coro* c) @private
+{
+	c.parked = true;
+	c.park_lock = &sched_lock;
+	parked_count++;
+	yield();
+}
+
 <*
  Puts a parked task back on the run queue.
 
@@ -84,10 +103,8 @@ fn void park(Mutex* lock)
 fn void ready(Coro* c)
 {
 	sched_lock.lock();
-	c.parked = false;
-	parked_count--;
-	run_queue.push(c);
-	work_ready.signal();
+	wake(c);
+	notify();
 	sched_lock.unlock();
 }
 
@@ -104,7 +121,7 @@ fn void? spawn(CoroFn func, void* arg, sz stack_size = DEFAULT_STACK_SIZE)
 	}
 	sched_lock.lock();
 	run_queue.push(c);
-	work_ready.signal();
+	notify();
 	sched_lock.unlock();
 }
 
@@ -136,19 +153,30 @@ fn void? run(int workers = 0)
 
 fn int worker(void* arg) @private
 {
+	int ticks;
 	sched_lock.lock();
 	while (true)
 	{
+		if (fire_timers() > 1) work_ready.broadcast();
+		// Busy workers still check fds now and then, so CPU-bound tasks can't starve I/O.
+		if (io_waiting && !polling && ++ticks % 61 == 0) poll(false);
 		Coro* c = run_queue.pop();
 		if (!c)
 		{
 			if (stopping) break;
-			if (running_count)
+			if (!polling && (timers.len() || io_waiting))
 			{
-				work_ready.wait(&sched_lock);
+				poll(true);
 				continue;
 			}
-			// Nothing queued and nothing running: all done, or everyone is parked.
+			if (running_count || polling)
+			{
+				idle++;
+				work_ready.wait(&sched_lock);
+				idle--;
+				continue;
+			}
+			// Nothing queued, running or waiting on a timer or fd: all done, or everyone is parked.
 			deadlocked = parked_count > 0;
 			stopping = true;
 			work_ready.broadcast();
