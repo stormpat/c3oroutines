@@ -1,15 +1,16 @@
 <*
  Go-style channel. Capacity 0 is unbuffered: send waits until a receiver takes the value.
  recv() returns coro::CHANNEL_CLOSED once the channel is closed and drained.
+ Safe to use from tasks on any worker thread.
 
- shortcut: no locks, single-threaded only; needs a mutex once tasks run on worker threads.
  shortcut: one wait slot per task (Coro.xfer); select needs a separate waiter per channel.
 *>
 module coro::chan <Type>;
-import coro;
+import coro, std::thread;
 
 struct Chan
 {
+	Mutex lock;
 	Type[] buf;
 	sz head;
 	sz len;
@@ -18,19 +19,25 @@ struct Chan
 	bool closed;
 }
 
-fn void Chan.init(&self, sz capacity = 0)
+fn void? Chan.init(&self, sz capacity = 0)
 {
 	*self = { };
+	self.lock.init()!;
 	if (capacity) self.buf = mem::new_array(Type, capacity);
 }
 
-fn void Chan.free(&self) => mem::free(self.buf.ptr);
+fn void Chan.free(&self)
+{
+	self.lock.destroy();
+	mem::free(self.buf.ptr);
+}
 
 <*
  Sends value. Parks while there is no waiting receiver and no buffer space.
 *>
 fn void Chan.send(&self, Type value)
 {
+	self.lock.lock();
 	if (self.closed) abort("send on closed channel");
 	Coro* r = self.receivers.pop();
 	if (r)
@@ -38,19 +45,21 @@ fn void Chan.send(&self, Type value)
 		*(Type*)r.xfer = value;
 		r.xfer_ok = true;
 		coro::ready(r);
+		self.lock.unlock();
 		return;
 	}
 	if (self.len < self.buf.len)
 	{
 		self.buf[(self.head + self.len) % self.buf.len] = value;
 		self.len++;
+		self.lock.unlock();
 		return;
 	}
 	Coro* me = coro::current();
 	me.xfer = &value;
 	me.xfer_ok = false;
 	self.senders.push(me);
-	coro::park();
+	coro::park(&self.lock); // the worker releases the lock
 	if (!me.xfer_ok) abort("send on closed channel");
 }
 
@@ -59,6 +68,7 @@ fn void Chan.send(&self, Type value)
 *>
 fn Type? Chan.recv(&self)
 {
+	self.lock.lock();
 	if (self.len)
 	{
 		Type value = self.buf[self.head];
@@ -73,22 +83,30 @@ fn Type? Chan.recv(&self)
 			s.xfer_ok = true;
 			coro::ready(s);
 		}
+		self.lock.unlock();
 		return value;
 	}
 	Coro* s = self.senders.pop();
 	if (s)
 	{
+		// Copy before ready(): once readied, the sender may run and its stack slot change.
+		Type value = *(Type*)s.xfer;
 		s.xfer_ok = true;
 		coro::ready(s);
-		return *(Type*)s.xfer;
+		self.lock.unlock();
+		return value;
 	}
-	if (self.closed) return coro::CHANNEL_CLOSED~;
+	if (self.closed)
+	{
+		self.lock.unlock();
+		return coro::CHANNEL_CLOSED~;
+	}
 	Type value;
 	Coro* me = coro::current();
 	me.xfer = &value;
 	me.xfer_ok = false;
 	self.receivers.push(me);
-	coro::park();
+	coro::park(&self.lock); // the worker releases the lock
 	if (!me.xfer_ok) return coro::CHANNEL_CLOSED~;
 	return value;
 }
@@ -98,9 +116,11 @@ fn Type? Chan.recv(&self)
 *>
 fn void Chan.close(&self)
 {
+	self.lock.lock();
 	if (self.closed) abort("close of closed channel");
 	self.closed = true;
 	for (Coro* c = self.receivers.pop(); c; c = self.receivers.pop()) coro::ready(c);
 	// Woken senders see xfer_ok == false and abort, like Go's panic.
 	for (Coro* c = self.senders.pop(); c; c = self.senders.pop()) coro::ready(c);
+	self.lock.unlock();
 }

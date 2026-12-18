@@ -19,7 +19,7 @@ fn void consumer(void* arg)
 
 fn void run_pair(sz capacity, bool consumer_first)
 {
-	ch.init(capacity);
+	ch.init(capacity)!!;
 	defer ch.free();
 	sum = 0;
 	if (consumer_first) coro::spawn(&consumer, null)!!;
@@ -38,7 +38,7 @@ fn void test_buffered_roomy() @test => run_pair(8, true);
 fn void test_buffered_send_without_tasks() @test
 {
 	IntChan c;
-	c.init(2);
+	c.init(2)!!;
 	defer c.free();
 	c.send(1);
 	c.send(2);
@@ -57,7 +57,7 @@ fn void closer(void* arg) => ch.close();
 
 fn void test_close_wakes_receiver() @test
 {
-	ch.init();
+	ch.init()!!;
 	defer ch.free();
 	sum = 0;
 	coro::spawn(&waiter, null)!!;
@@ -68,7 +68,7 @@ fn void test_close_wakes_receiver() @test
 
 fn void test_deadlock_detected() @test
 {
-	ch.init();
+	ch.init()!!;
 	defer ch.free();
 	coro::spawn(&consumer, null)!!;
 	assert(@catch(coro::run()) == coro::DEADLOCK);

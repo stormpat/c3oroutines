@@ -30,7 +30,7 @@ fn void test_round_robin() @test
 	coro::spawn(&job, &a)!!;
 	coro::spawn(&job, &b)!!;
 	coro::spawn(&job, &c)!!;
-	coro::run()!!;
+	coro::run(1)!!; // one worker: the trace order is deterministic
 	assert(trace[:trace_len] == (int[]) { 1, 2, 3, 1, 3, 1 });
 	assert(coro::current() == null);
 }
@@ -49,7 +49,7 @@ fn void test_spawn_from_task() @test
 {
 	trace_len = 0;
 	coro::spawn(&parent, null)!!;
-	coro::run()!!;
+	coro::run(1)!!; // one worker: the trace order is deterministic
 	assert(trace[:trace_len] == (int[]) { 8, 9, 8, 9 });
 }
 

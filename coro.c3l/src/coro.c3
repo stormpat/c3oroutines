@@ -1,11 +1,11 @@
 <*
  Asymmetric stackful coroutines: resume() runs a coroutine until it calls yield() or finishes.
 
- shortcut: the temp allocator (tmem, @pool) is per thread, not per coroutine. Never yield inside @pool();
- give each coroutine its own temp allocator once a scheduler runs many of them.
+ shortcut: the temp allocator (tmem, @pool) is per thread, not per coroutine, and a task can move between
+ worker threads at any yield. Never yield inside @pool(); give each coroutine its own temp allocator when needed.
 *>
 module coro;
-import std::core::mem::vm;
+import std::core::mem::vm, std::thread;
 
 alias CoroFn = fn void(void* arg);
 
@@ -23,6 +23,7 @@ struct Coro
 	bool running;
 	bool done;
 	bool parked;
+	Mutex* park_lock; // unlocked by the worker once the task has switched out
 	void* xfer; // channel value slot while parked in send/recv
 	bool xfer_ok; // false when woken by close
 }
