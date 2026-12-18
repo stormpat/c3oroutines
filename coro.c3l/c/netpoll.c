@@ -16,16 +16,21 @@ int coro_poll_init(void)
 	return kevent(kq, &ev, 1, 0, 0, 0);
 }
 
-// One-shot: the event is removed once delivered, so each wait registers again.
-int coro_poll_add(int fd, int write, void *task)
+// Watches fd for reading and writing, edge-triggered (EV_CLEAR): an event fires each time the fd
+// becomes ready, until the fd is closed. Fails only if neither direction can be watched.
+int coro_poll_register(int fd)
 {
 	struct kevent ev;
-	EV_SET(&ev, fd, write ? EVFILT_WRITE : EVFILT_READ, EV_ADD | EV_ONESHOT, 0, 0, task);
-	return kevent(kq, &ev, 1, 0, 0, 0);
+	EV_SET(&ev, fd, EVFILT_READ, EV_ADD | EV_CLEAR, 0, 0, 0);
+	int r = kevent(kq, &ev, 1, 0, 0, 0);
+	EV_SET(&ev, fd, EVFILT_WRITE, EV_ADD | EV_CLEAR, 0, 0, 0);
+	int w = kevent(kq, &ev, 1, 0, 0, 0);
+	return r < 0 && w < 0 ? -1 : 0;
 }
 
-// Waits up to timeout_ns (-1 = forever) and stores the ready tasks in out. Returns how many.
-int coro_poll_wait(void **out, int max, long long timeout_ns)
+// Waits up to timeout_ns (-1 = forever) and stores each ready fd in out as fd * 2 + (1 if writable).
+// Returns how many.
+int coro_poll_wait(int *out, int max, long long timeout_ns)
 {
 	struct kevent evs[64];
 	if (max > 64) max = 64;
@@ -36,7 +41,7 @@ int coro_poll_wait(void **out, int max, long long timeout_ns)
 	for (int i = 0; i < n; i++)
 	{
 		if (evs[i].filter == EVFILT_USER) continue;
-		out[k++] = evs[i].udata;
+		out[k++] = (int)evs[i].ident * 2 + (evs[i].filter == EVFILT_WRITE);
 	}
 	return k;
 }

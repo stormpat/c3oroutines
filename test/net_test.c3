@@ -15,7 +15,7 @@ int clients_ok;
 fn void echo_conn(void* arg)
 {
 	TcpSocket* conn = arg;
-	defer (void)conn.close();
+	defer coro::close(conn.sock)!!;
 	char[256] buf;
 	while (true)
 	{
@@ -39,7 +39,7 @@ fn void client(void* arg)
 {
 	int id = (int)(iptr)arg;
 	TcpSocket sock = coro::connect("127.0.0.1", port)!!;
-	defer (void)sock.close();
+	defer coro::close(sock.sock)!!;
 	char[64] msg_buf;
 	char[64] back;
 	for (int r = 0; r < ROUNDS; r++)
@@ -71,7 +71,7 @@ fn void test_echo_server() @test
 		for (int i = 0; i < CLIENTS; i++) coro::spawn(&client, (void*)(iptr)i)!!;
 		coro::spawn(&count_ok, null)!!;
 		coro::run(workers)!!;
-		(void)server.close();
+		coro::close(server.sock)!!;
 		finished.free();
 		assert(clients_ok == CLIENTS, "%d of %d clients ok on %d workers", clients_ok, CLIENTS, workers);
 	}
@@ -81,6 +81,6 @@ fn void test_connect_refused() @test
 {
 	TcpServerSocket s = coro::listen("127.0.0.1", 0)!!;
 	int free_port = s.local_port()!!;
-	(void)s.close(); // nothing listens there now
+	coro::close(s.sock)!!; // nothing listens there now
 	assert(@catch(coro::connect("127.0.0.1", free_port)));
 }

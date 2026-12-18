@@ -160,7 +160,7 @@ TcpSocket[CLIENTS] conns;
 fn void echo_conn(void* arg)
 {
 	TcpSocket* conn = arg;
-	defer (void)conn.close();
+	defer coro::close(conn.sock)!!;
 	char[MSG] buf;
 	while (true)
 	{
@@ -182,7 +182,7 @@ fn void serve(void* arg)
 fn void client(void* arg)
 {
 	TcpSocket sock = coro::connect("127.0.0.1", port)!!;
-	defer (void)sock.close();
+	defer coro::close(sock.sock)!!;
 	char[MSG] msg;
 	char[MSG] back;
 	for (int r = 0; r < ECHOES; r++)
@@ -202,7 +202,7 @@ fn double echo_krps()
 	for (int i = 0; i < CLIENTS; i++) coro::spawn(&client, null)!!;
 	coro::run()!!;
 	double secs = (double)(long)start.mark() / 1e9;
-	(void)server.close();
+	coro::close(server.sock)!!;
 	return (double)CLIENTS * ECHOES / secs / 1000;
 }
 

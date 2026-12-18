@@ -15,7 +15,7 @@ fn void handle(void* arg)
 	TcpSocket* conn = arg;
 	defer
 	{
-		(void)conn.close();
+		(void)coro::close(conn.sock);
 		alloc::free(heap(), conn);
 	}
 	char[4096] buf;

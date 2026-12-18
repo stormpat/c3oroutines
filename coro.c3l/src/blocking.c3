@@ -22,6 +22,7 @@ ConditionVariable job_ready @private;
 Queue jobs @private; // parked tasks whose Job (in xfer) waits for a pool thread
 int job_count @private;
 int pool_threads @private;
+Thread[MAX_POOL_THREADS] pool_handles @private;
 int pool_idle @private; // includes threads already signalled but not yet awake
 
 fn void init_pool() @init @private
@@ -47,7 +48,8 @@ fn void blocking(CoroFn func, void* arg)
 	// Each idle thread takes one queued job; start another only when the queue outnumbers them.
 	if (job_count >= pool_idle && pool_threads < MAX_POOL_THREADS)
 	{
-		Thread t;
+		// Not a local: the new thread reads its handle after create() returns, maybe after this frame is gone.
+		Thread* t = &pool_handles[pool_threads];
 		if (try t.create(&pool_thread, null))
 		{
 			t.detach();

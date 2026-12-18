@@ -108,7 +108,7 @@ fn void pipe_writer(void* arg)
 		assert(coro::write(fds[1], &chunk)!! == CHUNK_SIZE);
 		if (i % 50 == 0) coro::sleep_ms(1);
 	}
-	libc::close(fds[1]);
+	coro::close(fds[1])!!;
 }
 
 fn void pipe_reader(void* arg)
@@ -120,7 +120,7 @@ fn void pipe_reader(void* arg)
 		if (!n) break;
 		foreach (c : buf[:n]) pipe_sum += c;
 	}
-	libc::close(fds[0]);
+	coro::close(fds[0])!!;
 }
 
 fn void test_pipe_on_one_worker() @test
@@ -156,7 +156,7 @@ fn void pair_writer(void* arg)
 	coro::sleep_ms(id % 5);
 	long v = fib(10 + (long)id % 10);
 	coro::write(pair_fds[id][1], ((char*)&v)[:long::size])!!;
-	libc::close(pair_fds[id][1]);
+	coro::close(pair_fds[id][1])!!;
 }
 
 fn void pair_reader(void* arg)
@@ -165,7 +165,7 @@ fn void pair_reader(void* arg)
 	char[long::size] back;
 	sz got_len;
 	while (got_len < back.len) got_len += coro::read(pair_fds[id][0], back[got_len..])!!;
-	libc::close(pair_fds[id][0]);
+	coro::close(pair_fds[id][0])!!;
 	echoed.send(*(long*)&back);
 }
 
@@ -190,4 +190,41 @@ fn void test_many_pipes_mixed() @test
 		echoed.free();
 		assert(total == expected);
 	}
+}
+
+// --- an fd made non-blocking without coro::nonblock is registered on its first wait ---
+
+const CInt F_SETFL = 4;
+const CInt O_NONBLOCK = env::DARWIN ??? 0x4 : 0x800;
+
+CInt[2] raw_fds;
+char raw_got;
+
+fn void raw_reader(void* arg)
+{
+	char[1] b;
+	assert(coro::read(raw_fds[0], &b)!! == 1);
+	raw_got = b[0];
+}
+
+fn void raw_writer(void* arg)
+{
+	coro::sleep_ms(5); // the reader parks first
+	coro::write(raw_fds[1], "x")!!;
+}
+
+fn void test_fd_made_nonblocking_elsewhere() @test
+{
+	assert(posix::pipe(&raw_fds) == 0);
+	defer
+	{
+		coro::close(raw_fds[0])!!;
+		coro::close(raw_fds[1])!!;
+	}
+	assert(libc::fcntl(raw_fds[0], F_SETFL, libc::fcntl(raw_fds[0], libc::F_GETFL) | O_NONBLOCK) == 0);
+	raw_got = 0;
+	coro::spawn(&raw_reader, null)!!;
+	coro::spawn(&raw_writer, null)!!;
+	coro::run(1)!!;
+	assert(raw_got == 'x');
 }
