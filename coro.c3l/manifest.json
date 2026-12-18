@@ -1,0 +1,11 @@
+{
+  "provides" : "coro",
+  "sources" : [ "src/**" ],
+  "c-sources" : [ "c/**" ],
+  "targets" : {
+    "macos-aarch64" : {},
+    "macos-x64" : { "cflags" : "-arch x86_64" },
+    "linux-aarch64" : {},
+    "linux-x64" : {}
+  }
+}
