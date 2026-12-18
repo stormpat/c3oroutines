@@ -16,6 +16,7 @@ struct Coro
 	void* sp;
 	void* caller_sp;
 	Coro* prev;
+	Coro* next; // link in a run queue
 	CoroFn func;
 	void* arg;
 	VirtualMemory stack;
@@ -23,7 +24,12 @@ struct Coro
 	bool done;
 }
 
-tlocal Coro* current;
+tlocal Coro* tls_current @private;
+
+// Thread-locals go through @noinline: the compiler may cache a thread-local's address
+// across coro_switch, which breaks once a coroutine resumes on another thread.
+fn Coro* current() @noinline => tls_current;
+fn void set_current(Coro* c) @noinline @private => tls_current = c;
 
 extern fn void switch_to(void** save_sp, void* new_sp) @cname("coro_switch");
 extern fn void trampoline() @cname("coro_trampoline");
@@ -74,22 +80,22 @@ fn void? Coro.init(&self, CoroFn func, void* arg, sz stack_size = DEFAULT_STACK_
 *>
 fn void Coro.resume(&self)
 {
-	self.prev = current;
+	self.prev = current();
 	self.running = true;
-	current = self;
+	set_current(self);
 	switch_to(&self.caller_sp, self.sp);
-	current = self.prev;
+	set_current(self.prev);
 	self.running = false;
 }
 
 <*
  Suspends the current coroutine and returns to whoever resumed it.
 
- @require current != null : "yield() called outside a coroutine"
+ @require current() != null : "yield() called outside a coroutine"
 *>
 fn void yield()
 {
-	Coro* c = current;
+	Coro* c = current();
 	switch_to(&c.sp, c.caller_sp);
 }
 

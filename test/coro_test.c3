@@ -55,7 +55,7 @@ fn void test_nested() @test
 	}
 	assert(n == 3);
 	assert(steps == 5);
-	assert(coro::current == null);
+	assert(coro::current() == null);
 }
 
 fn void spin_floats(void* arg)
