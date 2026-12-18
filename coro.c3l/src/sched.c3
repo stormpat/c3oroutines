@@ -54,7 +54,7 @@ struct Proc
 	Coro* next; // a task readied by the running one: runs right after it, on this core
 }
 
-fn void Proc.push(&self, Coro* c) @private
+fn void Proc.push(&self, Coro* c)
 {
 	self.lock.lock();
 	self.queue.push(c);
@@ -62,7 +62,7 @@ fn void Proc.push(&self, Coro* c) @private
 }
 
 // Makes c the next task; returns true when that bumped an earlier one onto the queue.
-fn bool Proc.push_next(&self, Coro* c) @private
+fn bool Proc.push_next(&self, Coro* c)
 {
 	self.lock.lock();
 	defer self.lock.unlock();
@@ -72,7 +72,7 @@ fn bool Proc.push_next(&self, Coro* c) @private
 	return old != null;
 }
 
-fn Coro* Proc.pop(&self) @private
+fn Coro* Proc.pop(&self)
 {
 	self.lock.lock();
 	defer self.lock.unlock();
@@ -82,7 +82,7 @@ fn Coro* Proc.pop(&self) @private
 	return c;
 }
 
-fn Coro* Proc.pop_queue(&self) @private
+fn Coro* Proc.pop_queue(&self)
 {
 	self.lock.lock();
 	defer self.lock.unlock();

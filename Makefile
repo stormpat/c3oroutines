@@ -1,5 +1,5 @@
 LIB = --libdir . --lib coro
-SRC = coro.c3l/src/*.c3 test/*.c3 examples/*.c3
+SRC = coro.c3l/src/*.c3 test/*.c3 examples/*.c3 bench/c3/*.c3
 
 test:
 	c3c compile-test $(LIB) test/*.c3
@@ -10,10 +10,19 @@ test-x64:
 	c3c compile-test --target macos-x64 $(LIB) test/*.c3
 	c3c compile-test --target macos-x64 -O2 $(LIB) test/*.c3
 
+# Tests on Linux x86_64 in Docker. The image has no source: the repo is mounted, so edits need no rebuild.
+test-linux:
+	docker build --platform linux/amd64 -t c3oroutines-linux - < Dockerfile
+	docker run --rm --platform linux/amd64 -v "$(CURDIR)":/src c3oroutines-linux
+
 # TCP echo server on port 8080; try `nc localhost 8080`.
 echo:
 	c3c compile -O2 $(LIB) examples/echo.c3 -o out/echo
 	./out/echo
+
+# c3oroutines vs Go; writes bench/RESULTS.md.
+bench:
+	./bench/run.sh
 
 fmt:
 	c3fmt -i $(SRC)
@@ -24,4 +33,4 @@ fmt-check:
 clean:
 	rm -rf build out
 
-.PHONY: test test-x64 echo fmt fmt-check clean
+.PHONY: test test-x64 test-linux echo bench fmt fmt-check clean
