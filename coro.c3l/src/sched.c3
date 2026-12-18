@@ -7,7 +7,7 @@
  idle worker steals half of a busy one's. Tasks made runnable outside a worker go to a shared queue.
 *>
 module coro;
-import std::thread, std::os, std::atomic;
+import std::thread, std::os, std::atomic, std::collections::priorityqueue;
 
 struct Queue @private
 {
@@ -49,9 +49,10 @@ faultdef DEADLOCK, CHANNEL_CLOSED;
 // after a few microseconds. Matters only for tasks that compute for long without yielding.
 struct Proc @private
 {
-	Mutex lock;
+	Mutex lock; // guards all three
 	Queue queue;
 	Coro* next; // a task readied by the running one: runs right after it, on this core
+	PriorityQueue{Timer} timers; // sleep_ms() of tasks on this worker
 }
 
 fn void Proc.push(&self, Coro* c)
@@ -118,7 +119,6 @@ fn void init_sched() @init @private
 {
 	sched_lock.init()!!;
 	work_ready.init()!!;
-	timers.init(task_heap());
 	if (poll_init()) abort("kqueue failed");
 }
 
@@ -225,8 +225,16 @@ fn void? run(int workers = 0)
 	if (workers <= 0) workers = os::num_cpu();
 	procs = mem::new_array(Proc, workers);
 	defer mem::free(procs.ptr);
-	foreach (&p : procs) p.lock.init()!;
-	defer foreach (&p : procs) p.lock.destroy();
+	foreach (&p : procs)
+	{
+		p.lock.init()!;
+		p.timers.init(task_heap());
+	}
+	defer foreach (&p : procs)
+	{
+		p.lock.destroy();
+		p.timers.free();
+	}
 	Thread[] threads = mem::new_array(Thread, (sz)workers - 1);
 	defer mem::free(threads.ptr);
 
@@ -294,7 +302,8 @@ fn int worker(void* arg) @private
 
 fn Coro* check_shared() @private
 {
-	sched_lock.lock();
+	// Whoever holds sched_lock is firing timers, polling or taking from the shared queue anyway.
+	if (!sched_lock.try_lock()) return null;
 	defer sched_lock.unlock();
 	fire_timers();
 	if (io_waiting && !polling) poll(false);
@@ -314,7 +323,9 @@ fn Coro* find_work(Proc* me) @private
 	while (true)
 	{
 		fire_timers();
-		Coro* c = run_queue.pop();
+		Coro* c = me.pop_queue();
+		if (c) return c;
+		c = run_queue.pop();
 		if (c)
 		{
 			// Take our share of the rest too, so tasks that yield don't run ahead of the shared queue.
@@ -325,7 +336,7 @@ fn Coro* find_work(Proc* me) @private
 		if (c) return c;
 		if (stopping) return null;
 		active--;
-		if (!polling && (timers.len() || io_waiting))
+		if (!polling && (@atomic_load(timer_count) || io_waiting))
 		{
 			poll(true);
 			active++;

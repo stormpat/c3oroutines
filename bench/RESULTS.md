@@ -4,8 +4,8 @@ Apple M1 Pro, Darwin, best of 3 runs, 2026-12-18.
 
 | Language | Spawn | Ping-pong | Mem/task | 100k sleeps | CPU scale | TCP echo |
 |----------|-------|-----------|----------|-------------|-----------|----------|
-| C3 0.8.7 (c3oroutines) | 1.37 µs | 182 ns | 13.3 KB | 515 ms | 6.0x | 120k/s |
-| Go 1.27.3 | 0.28 µs | 252 ns | 2.7 KB | 40 ms | 6.1x | 142k/s |
+| C3 0.8.7 (c3oroutines) | 1.76 µs | 184 ns | 16.1 KB | 418 ms | 6.0x | 119k/s |
+| Go 1.27.3 | 0.28 µs | 247 ns | 2.7 KB | 40 ms | 6.0x | 134k/s |
 
 - **Spawn**: start and finish one task, 200k tasks spawned by a task that yields every 100. Lower is better.
 - **Ping-pong**: one round trip between two tasks over unbuffered channels, 500k rounds. Lower is better.

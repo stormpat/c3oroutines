@@ -3,6 +3,9 @@
  A worker with nothing to run becomes the poller: it waits in kqueue for the nearest timer or a ready
  fd, like Go's netpoller. Only one worker polls at a time.
 
+ Each worker keeps its own timer heap, so sleeping tasks on different cores don't share a lock. A worker
+ that looks for work fires the expired timers of every heap and queues the woken tasks on itself.
+
  Each fd is registered once, edge-triggered, like Go: no syscall per wait beyond the read or write itself.
 
  Close such fds with coro::close(): kqueue drops a closed fd silently, so after a plain close() a new fd
@@ -40,11 +43,12 @@ struct PollDesc @private
 }
 
 // Guarded by sched_lock, like the run queue.
-PriorityQueue{Timer} timers @private;
 PollDesc[] descs @private; // indexed by fd, grown on demand
 usz io_waiting @private;
+// Atomic: sleep_ms() reads them without sched_lock.
 bool polling @private; // a worker is inside poll_wait
 Clock poll_until @private; // when that poll_wait times out
+usz timer_count @private; // timers in all workers' heaps
 
 <*
  Parks the current task for at least ms milliseconds. Outside a task it sleeps the thread.
@@ -52,16 +56,19 @@ Clock poll_until @private; // when that poll_wait times out
 fn void sleep_ms(long ms)
 {
 	Coro* c = current();
-	if (!c)
+	Proc* p = proc();
+	if (!c || !p)
 	{
 		thread::sleep_ms(ms);
 		return;
 	}
 	Clock at = clock::now() + time::ms(ms);
-	sched_lock.lock();
-	timers.push({ at, c });
-	if (polling && at < poll_until) poll_wake();
-	park_locked(c);
+	p.lock.lock();
+	atomic::fetch_add(&timer_count, (usz)1);
+	p.timers.push({ at, c });
+	// A poller that scanned this heap before the push set polling first, so we see it and wake it.
+	if (@atomic_load(polling) && at < @atomic_load(poll_until)) poll_wake();
+	park(&p.lock);
 }
 
 <*
@@ -208,11 +215,17 @@ fn void fd_ready(Fd fd, bool write) @private
 *>
 fn void poll(bool block) @private
 {
+	// Until the real deadline is known, any new timer wakes the poll.
+	@atomic_store(polling, true);
+	@atomic_store(poll_until, clock::FAR_FUTURE);
 	Clock now = clock::now();
 	long timeout = block ? -1 : 0;
-	if (block && timers.len()) timeout = max(0, (long)timers.first()!!.at - (long)now);
-	polling = true;
-	poll_until = timeout < 0 ? clock::FAR_FUTURE : (Clock)((long)now + timeout);
+	if (block)
+	{
+		Clock at = next_timer();
+		if (at != clock::FAR_FUTURE) timeout = max(0, (long)at - (long)now);
+	}
+	@atomic_store(poll_until, timeout < 0 ? clock::FAR_FUTURE : (Clock)((long)now + timeout));
 	sched_lock.unlock();
 
 	CInt[64] events;
@@ -220,27 +233,54 @@ fn void poll(bool block) @private
 	if (n < 0) abort("kevent failed");
 
 	sched_lock.lock();
-	polling = false;
+	@atomic_store(polling, false);
 	foreach (ev : events[:n]) fd_ready(ev / 2, ev % 2 == 1);
 	fire_timers();
 	// Also rouses workers that went idle while we polled; one of them may need to poll next.
 	if (@atomic_load(idle)) work_ready.broadcast();
 }
 
-// Queues every task whose timer has expired. Called with sched_lock held.
-fn usz fire_timers() @private
+// The nearest timer of any worker, or FAR_FUTURE. Called with sched_lock held.
+fn Clock next_timer() @private
 {
-	if (!timers.len()) return 0;
-	Clock now = clock::now();
-	usz n;
-	while (try t = timers.first())
+	Clock at = clock::FAR_FUTURE;
+	foreach (&p : procs)
 	{
-		if (t.at > now) break;
-		(void)timers.pop();
-		wake(t.c);
-		n++;
+		p.lock.lock();
+		if (try t = p.timers.first()) at = min(at, t.at);
+		p.lock.unlock();
 	}
-	return n;
+	return at;
+}
+
+// Queues every task whose timer has expired, from all workers' heaps, on this worker.
+// Called with sched_lock held, so only one worker fires at a time.
+fn void fire_timers() @private
+{
+	if (!@atomic_load(timer_count)) return;
+	Clock now = clock::now();
+	Queue due;
+	foreach (&p : procs)
+	{
+		p.lock.lock();
+		while (try t = p.timers.first())
+		{
+			if (t.at > now) break;
+			(void)p.timers.pop();
+			due.push(t.c);
+		}
+		p.lock.unlock();
+	}
+	if (!due.len) return;
+	atomic::fetch_sub(&timer_count, (usz)due.len);
+	Proc* me = proc();
+	for (Coro* c = due.pop(); c; c = due.pop())
+	{
+		c.parked = false;
+		atomic::fetch_sub(&parked_count, (usz)1);
+		me.push(c);
+	}
+	if (@atomic_load(idle)) work_ready.broadcast(); // so idle workers steal a share
 }
 
 fn void wake(Coro* c) @private

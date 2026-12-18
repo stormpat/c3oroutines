@@ -1,5 +1,5 @@
 module poll_test;
-import std::time, std::os::posix, libc, coro, coro::chan;
+import std::time, std::thread, std::os::posix, libc, coro, coro::chan;
 
 // coro::sleep_ms and coro::read/write park the task, so one worker can serve many waiters.
 
@@ -227,4 +227,27 @@ fn void test_fd_made_nonblocking_elsewhere() @test
 	coro::spawn(&raw_writer, null)!!;
 	coro::run(1)!!;
 	assert(raw_got == 'x');
+}
+
+// A timer added on another worker while the poller waits for a later one must wake the poller.
+Clock early_start;
+long early_ms;
+
+fn void late_sleeper(void* arg) => coro::sleep_ms(300);
+
+fn void early_sleeper(void* arg)
+{
+	thread::sleep_ms(20); // std sleep holds this worker, so the other one starts polling until 300 ms
+	coro::sleep_ms(10);
+	early_ms = early_start.mark().to_ms();
+}
+
+fn void test_earlier_timer_wakes_poller() @test
+{
+	early_start = clock::now();
+	coro::spawn(&late_sleeper, null)!!;
+	coro::spawn(&early_sleeper, null)!!;
+	coro::run(2)!!;
+	assert(early_ms >= 30);
+	assert(early_ms < 150, "the 10 ms timer fired after %d ms", early_ms);
 }
