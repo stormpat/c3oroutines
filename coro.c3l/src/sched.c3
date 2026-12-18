@@ -3,15 +3,17 @@
  on a pool of worker threads. A task gives up its turn with coro::yield() and goes to the back
  of the queue; it may continue on a different worker.
 
- shortcut: one shared run queue behind one lock; per-worker queues with work stealing scale better.
+ Each worker has its own queue: tasks spawned or readied by a task go to that worker's queue, and an
+ idle worker steals half of a busy one's. Tasks made runnable outside a worker go to a shared queue.
 *>
 module coro;
-import std::thread, std::os;
+import std::thread, std::os, std::atomic;
 
 struct Queue
 {
 	Coro* head;
 	Coro* tail;
+	sz len;
 }
 
 fn void Queue.push(&self, Coro* c)
@@ -26,6 +28,7 @@ fn void Queue.push(&self, Coro* c)
 		self.head = c;
 	}
 	self.tail = c;
+	self.len++;
 }
 
 fn Coro* Queue.pop(&self)
@@ -34,21 +37,76 @@ fn Coro* Queue.pop(&self)
 	if (!c) return null;
 	self.head = c.next;
 	if (!self.head) self.tail = null;
+	self.len--;
 	return c;
 }
 
 faultdef DEADLOCK, CHANNEL_CLOSED;
 
-// Guarded by sched_lock. Lock order: a channel's lock first, then sched_lock.
+// A worker's own run queue. Only its owner pushes; idle workers steal from the queue, never from next.
+// shortcut: a mutex per queue; Go uses a lock-free ring buffer.
+// shortcut: next is never stolen, so it waits until the current task yields; Go lets a thief take it
+// after a few microseconds. Matters only for tasks that compute for long without yielding.
+struct Proc
+{
+	Mutex lock;
+	Queue queue;
+	Coro* next; // a task readied by the running one: runs right after it, on this core
+}
+
+fn void Proc.push(&self, Coro* c) @private
+{
+	self.lock.lock();
+	self.queue.push(c);
+	self.lock.unlock();
+}
+
+// Makes c the next task; returns true when that bumped an earlier one onto the queue.
+fn bool Proc.push_next(&self, Coro* c) @private
+{
+	self.lock.lock();
+	defer self.lock.unlock();
+	Coro* old = self.next;
+	self.next = c;
+	if (old) self.queue.push(old);
+	return old != null;
+}
+
+fn Coro* Proc.pop(&self) @private
+{
+	self.lock.lock();
+	defer self.lock.unlock();
+	Coro* c = self.next;
+	if (!c) return self.queue.pop();
+	self.next = null;
+	return c;
+}
+
+fn Coro* Proc.pop_queue(&self) @private
+{
+	self.lock.lock();
+	defer self.lock.unlock();
+	return self.queue.pop();
+}
+
+// Guarded by sched_lock. Lock order: a channel's lock, then sched_lock, then a worker's queue lock.
 Mutex sched_lock @private;
 ConditionVariable work_ready @private;
-Queue run_queue @private;
-usz parked_count @private;
-usz running_count @private; // tasks a worker has popped and not yet put back
-usz idle @private; // workers waiting on work_ready
+Queue run_queue @private; // shared: tasks made runnable outside a worker
+Proc[] procs @private;
+usz active @private; // workers not idle; only they push to their own queue
 usz offloaded @private; // parked tasks whose blocking() call runs on a pool thread
 bool stopping @private;
 bool deadlocked @private;
+// Atomic: changed without sched_lock.
+usz parked_count @private;
+usz idle @private; // workers waiting on work_ready
+
+tlocal Proc* tls_proc @private;
+
+// @noinline for the same reason as current(): a task may resume on another worker.
+fn Proc* proc() @noinline @private => tls_proc;
+fn void set_proc(Proc* p) @noinline @private => tls_proc = p;
 
 // Tasks are freed on whichever worker finishes them, so they can't use the per-thread `mem`.
 // The cost: the test runner's leak tracker no longer sees task structs.
@@ -62,11 +120,43 @@ fn void init_sched() @init @private
 	if (poll_init()) abort("kqueue failed");
 }
 
-// Wakes a worker for a newly queued task. Called with sched_lock held.
+// Wakes a worker for a task on the shared queue. Called with sched_lock held.
 fn void notify() @private
 {
 	work_ready.signal();
-	if (polling && !idle) poll_wake();
+	if (polling && !@atomic_load(idle)) poll_wake();
+}
+
+<*
+ Makes c runnable: on this worker's own queue when called from a worker (a task spawning or readying
+ another), else on the shared queue. With next, c runs right after the current task, and no idle worker
+ is woken for it: a channel handoff then stays on one core instead of bouncing between two.
+*>
+fn void enqueue(Coro* c, bool next = false) @private
+{
+	Proc* p = proc();
+	if (!p)
+	{
+		sched_lock.lock();
+		run_queue.push(c);
+		notify();
+		sched_lock.unlock();
+		return;
+	}
+	if (next)
+	{
+		if (!p.push_next(c)) return;
+	}
+	else
+	{
+		p.push(c);
+	}
+	// Pairs with the fence in find_work(): either we see the idle worker, or it sees this task.
+	thread::fence(SEQ_CONSISTENT);
+	if (!@atomic_load(idle)) return;
+	sched_lock.lock();
+	work_ready.signal();
+	sched_lock.unlock();
 }
 
 <*
@@ -81,9 +171,7 @@ fn void park(Mutex* lock)
 	Coro* c = current();
 	c.parked = true;
 	c.park_lock = lock;
-	sched_lock.lock();
-	parked_count++;
-	sched_lock.unlock();
+	atomic::fetch_add(&parked_count, (usz)1);
 	yield();
 }
 
@@ -92,21 +180,20 @@ fn void park_locked(Coro* c) @private
 {
 	c.parked = true;
 	c.park_lock = &sched_lock;
-	parked_count++;
+	atomic::fetch_add(&parked_count, (usz)1);
 	yield();
 }
 
 <*
- Puts a parked task back on the run queue.
+ Puts a parked task back on a run queue.
 
  @require c.parked : "ready() on a task that isn't parked"
 *>
 fn void ready(Coro* c)
 {
-	sched_lock.lock();
-	wake(c);
-	notify();
-	sched_lock.unlock();
+	c.parked = false;
+	atomic::fetch_sub(&parked_count, (usz)1);
+	enqueue(c, next: true);
 }
 
 <*
@@ -120,10 +207,7 @@ fn void? spawn(CoroFn func, void* arg, sz stack_size = DEFAULT_STACK_SIZE)
 		alloc::free(task_heap(), c);
 		return err~;
 	}
-	sched_lock.lock();
-	run_queue.push(c);
-	notify();
-	sched_lock.unlock();
+	enqueue(c);
 }
 
 <*
@@ -137,54 +221,46 @@ fn void? spawn(CoroFn func, void* arg, sz stack_size = DEFAULT_STACK_SIZE)
 fn void? run(int workers = 0)
 {
 	if (workers <= 0) workers = os::num_cpu();
-	stopping = false;
-	deadlocked = false;
+	procs = mem::new_array(Proc, workers);
+	defer mem::free(procs.ptr);
+	foreach (&p : procs) p.lock.init()!;
+	defer foreach (&p : procs) p.lock.destroy();
 	Thread[] threads = mem::new_array(Thread, (sz)workers - 1);
 	defer mem::free(threads.ptr);
+
+	// Workers block on sched_lock until active is set.
+	sched_lock.lock();
+	stopping = false;
+	deadlocked = false;
 	// If the OS refuses a thread, run with the ones we got.
 	sz started;
 	for (; started < threads.len; started++)
 	{
-		if (catch threads[started].create(&worker, null)) break;
+		if (catch threads[started].create(&worker, &procs[started + 1])) break;
 	}
-	worker(null);
+	active = (usz)started + 1;
+	sched_lock.unlock();
+
+	worker(&procs[0]);
 	foreach (t : threads[:started]) (void)t.join();
 	if (deadlocked) return DEADLOCK~;
 }
 
 fn int worker(void* arg) @private
 {
+	Proc* me = arg;
+	set_proc(me);
+	defer set_proc(null);
 	int ticks;
-	sched_lock.lock();
 	while (true)
 	{
-		if (fire_timers() > 1) work_ready.broadcast();
-		// Busy workers still check fds now and then, so CPU-bound tasks can't starve I/O.
-		if (io_waiting && !polling && ++ticks % 61 == 0) poll(false);
-		Coro* c = run_queue.pop();
-		if (!c)
-		{
-			if (stopping) break;
-			if (!polling && (timers.len() || io_waiting))
-			{
-				poll(true);
-				continue;
-			}
-			if (running_count || polling || offloaded)
-			{
-				idle++;
-				work_ready.wait(&sched_lock);
-				idle--;
-				continue;
-			}
-			// Nothing queued, running, offloaded or waiting on a timer or fd: all done, or everyone is parked.
-			deadlocked = parked_count > 0;
-			stopping = true;
-			work_ready.broadcast();
-			break;
-		}
-		running_count++;
-		sched_lock.unlock();
+		Coro* c;
+		// Every 61 rounds look at the shared queue, timers and fds, then this worker's queue, so neither
+		// a busy worker nor a pair of tasks readying each other through next can starve them.
+		if (++ticks % 61 == 0) c = check_shared() ?: me.pop_queue();
+		if (!c) c = me.pop();
+		if (!c) c = find_work(me);
+		if (!c) return 0;
 
 		c.resume();
 		bool done = c.done;
@@ -199,11 +275,82 @@ fn int worker(void* arg) @private
 			c.free();
 			alloc::free(task_heap(), c);
 		}
-
-		sched_lock.lock();
-		running_count--;
-		if (!lock && !done) run_queue.push(c);
+		if (!lock && !done) me.push(c);
 	}
-	sched_lock.unlock();
-	return 0;
+}
+
+fn Coro* check_shared() @private
+{
+	sched_lock.lock();
+	defer sched_lock.unlock();
+	fire_timers();
+	if (io_waiting && !polling) poll(false);
+	Coro* c = run_queue.pop();
+	if (run_queue.head && @atomic_load(idle)) work_ready.signal();
+	return c;
+}
+
+<*
+ Finds work for a worker whose own queue is empty: the shared queue, then stealing, then waiting on
+ timers, fds or other workers. Returns null once everything is done or deadlocked.
+*>
+fn Coro* find_work(Proc* me) @private
+{
+	sched_lock.lock();
+	defer sched_lock.unlock();
+	while (true)
+	{
+		fire_timers();
+		Coro* c = run_queue.pop();
+		if (c)
+		{
+			// Take our share of the rest too, so tasks that yield don't run ahead of the shared queue.
+			for (sz n = run_queue.len / procs.len; n > 0; n--) me.push(run_queue.pop());
+			return c;
+		}
+		c = steal(me);
+		if (c) return c;
+		if (stopping) return null;
+		active--;
+		if (!polling && (timers.len() || io_waiting))
+		{
+			poll(true);
+			active++;
+			continue;
+		}
+		if (!active && !polling && !offloaded)
+		{
+			// Every worker is idle and nothing waits on a timer, fd or pool thread: all done, or deadlocked.
+			deadlocked = @atomic_load(parked_count) > 0;
+			stopping = true;
+			work_ready.broadcast();
+			return null;
+		}
+		atomic::fetch_add(&idle, (usz)1);
+		thread::fence(SEQ_CONSISTENT);
+		c = steal(me); // a worker may have queued a task after our first look; see enqueue()
+		if (!c) work_ready.wait(&sched_lock);
+		atomic::fetch_sub(&idle, (usz)1);
+		active++;
+		if (c) return c;
+	}
+}
+
+// Takes half of another worker's queue: returns one task and queues the rest on me.
+// Called with sched_lock held.
+fn Coro* steal(Proc* me) @private
+{
+	foreach (&victim : procs)
+	{
+		if (victim == me) continue;
+		Queue got;
+		victim.lock.lock();
+		for (sz n = (victim.queue.len + 1) / 2; n > 0; n--) got.push(victim.queue.pop());
+		victim.lock.unlock();
+		Coro* c = got.pop();
+		if (!c) continue;
+		for (Coro* rest = got.pop(); rest; rest = got.pop()) me.push(rest);
+		return c;
+	}
+	return null;
 }

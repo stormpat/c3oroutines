@@ -7,7 +7,7 @@
  shortcut: a task waiting on an fd that gets closed is never woken.
 *>
 module coro;
-import std::time, std::thread, std::io, std::collections::priorityqueue, libc;
+import std::time, std::thread, std::io, std::atomic, std::collections::priorityqueue, libc;
 
 struct Timer
 {
@@ -131,7 +131,7 @@ fn void poll(bool block) @private
 	foreach (c : woken[:n]) wake(c);
 	fire_timers();
 	// Also rouses workers that went idle while we polled; one of them may need to poll next.
-	if (idle) work_ready.broadcast();
+	if (@atomic_load(idle)) work_ready.broadcast();
 }
 
 // Queues every task whose timer has expired. Called with sched_lock held.
@@ -153,6 +153,6 @@ fn usz fire_timers() @private
 fn void wake(Coro* c) @private
 {
 	c.parked = false;
-	parked_count--;
+	atomic::fetch_sub(&parked_count, (usz)1);
 	run_queue.push(c);
 }

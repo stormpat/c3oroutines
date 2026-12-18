@@ -1,5 +1,5 @@
 module sched_test;
-import coro;
+import std::thread, std::time, coro, coro::chan;
 
 int[16] trace;
 usz trace_len;
@@ -56,4 +56,63 @@ fn void test_spawn_from_task() @test
 fn void test_run_with_nothing_queued() @test
 {
 	coro::run()!!;
+}
+
+// --- work stealing ---
+
+fn void hold_worker(void* arg) => thread::sleep_ms(30); // std sleep: holds its worker
+
+fn void spawn_holders(void* arg)
+{
+	for (int i = 0; i < 4; i++) coro::spawn(&hold_worker, null)!!;
+}
+
+// Spawned inside a task, all four land on one worker's queue; the others must steal them to overlap.
+fn void test_idle_workers_steal() @test
+{
+	Clock start = clock::now();
+	coro::spawn(&spawn_holders, null)!!;
+	coro::run(4)!!;
+	long ms = start.mark().to_ms();
+	assert(ms < 90, "4 holders took %d ms", ms); // 120 ms if one worker ran them all
+}
+
+// Two tasks readying each other go through the worker's next slot; a third task must still get turns.
+Chan{int} ping;
+Chan{int} pong;
+bool bystander_done;
+
+fn void ping_until_bystander(void* arg)
+{
+	while (!bystander_done)
+	{
+		ping.send(1);
+		pong.recv()!!;
+	}
+	ping.close();
+}
+
+fn void pong_back(void* arg)
+{
+	while (try v = ping.recv()) pong.send(v);
+}
+
+fn void bystander(void* arg)
+{
+	for (int i = 0; i < 3; i++) coro::yield();
+	bystander_done = true;
+}
+
+fn void test_next_slot_does_not_starve_queue() @test
+{
+	ping.init()!!;
+	pong.init()!!;
+	bystander_done = false;
+	coro::spawn(&ping_until_bystander, null)!!;
+	coro::spawn(&pong_back, null)!!;
+	coro::spawn(&bystander, null)!!;
+	coro::run(1)!!;
+	ping.free();
+	pong.free();
+	assert(bystander_done);
 }
