@@ -9,9 +9,9 @@
 module coro;
 import std::thread;
 
-const int MAX_POOL_THREADS = 64;
+const int MAX_POOL_THREADS @private = 64;
 
-struct Job
+struct Job @private
 {
 	CoroFn func;
 	void* arg;

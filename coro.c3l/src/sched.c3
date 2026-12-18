@@ -9,7 +9,7 @@
 module coro;
 import std::thread, std::os, std::atomic;
 
-struct Queue
+struct Queue @private
 {
 	Coro* head;
 	Coro* tail;
@@ -47,7 +47,7 @@ faultdef DEADLOCK, CHANNEL_CLOSED;
 // shortcut: a mutex per queue; Go uses a lock-free ring buffer.
 // shortcut: next is never stolen, so it waits until the current task yields; Go lets a thief take it
 // after a few microseconds. Matters only for tasks that compute for long without yielding.
-struct Proc
+struct Proc @private
 {
 	Mutex lock;
 	Queue queue;
@@ -168,7 +168,7 @@ fn void enqueue(Coro* c, bool next = false) @private
 
  @require current() != null : "park() called outside a task"
 *>
-fn void park(Mutex* lock)
+fn void park(Mutex* lock) @private
 {
 	Coro* c = current();
 	c.parked = true;
@@ -191,7 +191,7 @@ fn void park_locked(Coro* c) @private
 
  @require c.parked : "ready() on a task that isn't parked"
 *>
-fn void ready(Coro* c)
+fn void ready(Coro* c) @private
 {
 	c.parked = false;
 	atomic::fetch_sub(&parked_count, (usz)1);

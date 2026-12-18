@@ -32,7 +32,7 @@ struct Coro
 // Freed default-size stacks, reused by the next init() to skip mmap/mprotect/munmap.
 // shortcut: one global cache behind a mutex, and cached stacks keep their touched pages (up to 16 MB);
 // Go keeps a cache per worker and returns memory to the OS in the background.
-const int MAX_CACHED_STACKS = 256;
+const int MAX_CACHED_STACKS @private = 256;
 Mutex stack_lock @private;
 VirtualMemory[MAX_CACHED_STACKS] stack_cache @private;
 int cached_stacks @private;

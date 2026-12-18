@@ -15,7 +15,7 @@
 module coro;
 import std::time, std::thread, std::io, std::atomic, std::collections::priorityqueue, libc;
 
-struct Timer
+struct Timer @private
 {
 	Clock at;
 	Coro* c;
@@ -30,7 +30,7 @@ extern fn void poll_wake() @cname("coro_poll_wake") @private;
 extern fn CInt set_nonblock(Fd fd) @cname("coro_nonblock") @private;
 
 // Poll state of one fd.
-struct PollDesc
+struct PollDesc @private
 {
 	Coro* reader;
 	Coro* writer;

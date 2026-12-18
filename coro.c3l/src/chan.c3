@@ -6,7 +6,7 @@
  shortcut: one wait slot per task (Coro.xfer); select needs a separate waiter per channel.
 *>
 module coro::chan <Type>;
-import coro, std::thread;
+import coro @public, std::thread; // @public: park, ready and Queue are private to coro
 
 struct Chan
 {
