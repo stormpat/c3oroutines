@@ -46,6 +46,7 @@ Queue run_queue @private;
 usz parked_count @private;
 usz running_count @private; // tasks a worker has popped and not yet put back
 usz idle @private; // workers waiting on work_ready
+usz offloaded @private; // parked tasks whose blocking() call runs on a pool thread
 bool stopping @private;
 bool deadlocked @private;
 
@@ -169,14 +170,14 @@ fn int worker(void* arg) @private
 				poll(true);
 				continue;
 			}
-			if (running_count || polling)
+			if (running_count || polling || offloaded)
 			{
 				idle++;
 				work_ready.wait(&sched_lock);
 				idle--;
 				continue;
 			}
-			// Nothing queued, running or waiting on a timer or fd: all done, or everyone is parked.
+			// Nothing queued, running, offloaded or waiting on a timer or fd: all done, or everyone is parked.
 			deadlocked = parked_count > 0;
 			stopping = true;
 			work_ready.broadcast();
