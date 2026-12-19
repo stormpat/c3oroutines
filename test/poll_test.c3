@@ -1,5 +1,5 @@
 module poll_test;
-import std::time, std::thread, std::io, std::os::posix, libc, coro, coro::chan;
+import std::time, std::thread, std::io, std::os::posix, libc, std::atomic, coro, coro::chan;
 
 // coro::sleep_ms and coro::read/write park the task, so one worker can serve many waiters.
 
@@ -392,4 +392,47 @@ fn void test_nonblock_again_keeps_waiter() @test
 	coro::spawn(&renb_writer, null)!!;
 	coro::run(1)!!;
 	assert(renb_got == 'y');
+}
+
+// --- with an fd wait pending and no idle worker, the polling worker still takes CPU work ---
+
+CInt[2] busy_poll_fds;
+Clock burns_start;
+long burns_ms;
+usz burns_done;
+
+fn void pending_reader(void* arg)
+{
+	char[1] b;
+	(void)coro::read(busy_poll_fds[0], &b); // parked until the last burn closes the fd
+}
+
+fn void burn(void* arg)
+{
+	Clock start = clock::now();
+	// No yield: the burn holds its worker.
+	while ((long)(clock::now() - start) < 60_000_000) continue;
+	if (atomic::fetch_add(&burns_done, (usz)1) < 3) return;
+	burns_ms = burns_start.mark().to_ms();
+	coro::close(busy_poll_fds[0])!!;
+}
+
+fn void burn_spawner(void* arg)
+{
+	for (int i = 0; i < 20_000; i++) coro::yield(); // the other worker settles in kevent
+	burns_start = clock::now();
+	for (int i = 0; i < 4; i++) coro::spawn(&burn, null)!!;
+}
+
+fn void test_poller_takes_cpu_work() @test
+{
+	assert(posix::pipe(&busy_poll_fds) == 0);
+	defer coro::close(busy_poll_fds[1])!!;
+	coro::nonblock(busy_poll_fds[0])!!;
+	burns_done = 0;
+	coro::spawn(&pending_reader, null)!!;
+	coro::spawn(&burn_spawner, null)!!;
+	coro::run(2)!!;
+	// 4 x 60 ms on 2 workers: ~120 ms in parallel, 240 ms if the poller never helps.
+	assert(burns_ms < 200, "4 burns took %d ms", burns_ms);
 }

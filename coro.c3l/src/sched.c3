@@ -155,7 +155,12 @@ fn void enqueue(Coro* c, bool next = false) @private
 	}
 	// Pairs with the fence in find_work(): either we see the idle worker, or it sees this task.
 	thread::fence(SEQ_CONSISTENT);
-	if (!@atomic_load(idle)) return;
+	if (!@atomic_load(idle))
+	{
+		// No idle worker to steal it, but the poller may sit in kevent with nothing to do.
+		if (@atomic_load(polling)) poll_wake();
+		return;
+	}
 	sched_lock.lock();
 	work_ready.signal();
 	sched_lock.unlock();
