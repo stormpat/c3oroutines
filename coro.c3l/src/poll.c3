@@ -41,6 +41,8 @@ struct PollDesc @private
 	bool can_read; // an edge arrived while no reader waited: the next wait returns at once
 	bool can_write;
 	bool registered;
+	Clock read_at; // read and accept deadline, 0 for none
+	Clock write_at;
 }
 
 // Guarded by sched_lock, like the run queue.
@@ -71,9 +73,14 @@ fn void sleep_ms(long ms)
 fn void add_timer(Proc* p, long ms) @private
 {
 	// ~31 years: far below where ms to ns overflows, so a huge value can't wrap into the past.
-	Clock at = clock::now() + time::ms(min(ms, 1_000_000_000_000));
+	add_timer_at(p, current(), clock::now() + time::ms(min(ms, 1_000_000_000_000)));
+}
+
+// Wakes c at at. Called with p.lock held.
+fn void add_timer_at(Proc* p, Coro* c, Clock at) @private
+{
 	atomic::fetch_add(&timer_count, (usz)1);
-	p.timers.push({ at, current() });
+	p.timers.push({ at, c });
 	// A poller that scanned this heap before the push set polling first, so we see it and wake it.
 	if (@atomic_load(polling) && at < @atomic_load(poll_until)) poll_wake();
 }
@@ -96,7 +103,7 @@ fn void remove_timer(Proc* p, Coro* c) @private
 		if (@atomic_load(polling) && t.at <= @atomic_load(poll_until)) poll_wake();
 		return;
 	}
-	abort("select timer not found");
+	abort("coro: timer to remove not found");
 }
 
 <*
@@ -128,8 +135,9 @@ fn void? close(Fd fd)
 		foreach (w : (Coro*[]) { d.reader, d.writer })
 		{
 			if (!w) continue;
-			wake(w);
 			io_waiting--;
+			if (!untime(w)) continue; // its deadline fired: it is waking already
+			wake(w);
 			notify();
 		}
 		// notify() skips the poller while a worker is idle, but the poller may now wait on nothing.
@@ -215,6 +223,12 @@ fn void? wait_fd(Fd fd, bool write) @private
 		}
 	}
 	PollDesc* d = desc(fd);
+	Clock at = write ? d.write_at : d.read_at;
+	if (at && at <= clock::now())
+	{
+		sched_lock.unlock();
+		return TIMEOUT~;
+	}
 	bool* ready = write ? &d.can_write : &d.can_read;
 	if (*ready)
 	{
@@ -230,7 +244,93 @@ fn void? wait_fd(Fd fd, bool write) @private
 	}
 	*waiter = c;
 	io_waiting++;
-	park(&sched_lock, FD);
+	c.timed = false;
+	if (at) arm(c, at);
+	park(&sched_lock, FD); // every waker holds sched_lock, so none can run before the switch
+	if (!c.timed) return;
+	// The deadline woke us. Leave the waiter slot, unless fd_ready() or close() has cleared it already.
+	sched_lock.lock();
+	defer sched_lock.unlock();
+	c.timed = false;
+	if (fd < descs.len)
+	{
+		waiter = write ? &descs[fd].writer : &descs[fd].reader;
+		if (*waiter == c)
+		{
+			*waiter = null;
+			io_waiting--;
+			if (polling) poll_wake(); // a poller with no timer waits for this fd alone, like in close()
+		}
+	}
+	return TIMEOUT~;
+}
+
+// Gives c, parked in wait_fd(), a deadline timer. Called with sched_lock held.
+fn void arm(Coro* c, Clock at) @private
+{
+	Proc* p = proc() ?: &procs[0];
+	*c = { ...*c, .gate = p, .claimed = false, .timed = true };
+	p.lock.lock();
+	add_timer_at(p, c, at);
+	p.lock.unlock();
+}
+
+<*
+ Takes an fd waiter from its deadline timer, before waking it; c.timed is false after. Returns false when
+ the timer has fired: it wakes c, and c returns TIMEOUT. Called with sched_lock held, which fire_timers()
+ holds too, so c.claimed can't change meanwhile.
+*>
+fn bool untime(Coro* c) @private
+{
+	if (!c.timed) return true;
+	if (c.claimed) return false;
+	c.timed = false;
+	c.gate.lock.lock();
+	remove_timer(c.gate, c);
+	c.gate.lock.unlock();
+	return true;
+}
+
+<*
+ Sets the deadline for read() and accept() on fd: once at has passed they fail with TIMEOUT, including a
+ call already waiting. A deadline in the past wakes such a call now, which also cancels it. at = 0 clears
+ the deadline. A read that can complete without waiting still does. The deadline stays until changed or
+ until coro::close(fd).
+*>
+fn void set_read_deadline(Fd fd, Clock at) => set_deadlines(fd, at, true, false);
+
+<*
+ Like set_read_deadline(), for write(). A write that times out partway has sent part of its buffer.
+*>
+fn void set_write_deadline(Fd fd, Clock at) => set_deadlines(fd, at, false, true);
+
+<*
+ Sets both the read and the write deadline.
+*>
+fn void set_deadline(Fd fd, Clock at) => set_deadlines(fd, at, true, true);
+
+fn void set_deadlines(Fd fd, Clock at, bool read, bool write) @private
+{
+	sched_lock.lock();
+	defer sched_lock.unlock();
+	PollDesc* d = desc(fd);
+	if (read) d.read_at = at;
+	if (write) d.write_at = at;
+	foreach (w : (Coro*[]) { read ? d.reader : null, write ? d.writer : null })
+	{
+		if (!w || !untime(w)) continue;
+		if (!at) continue; // no deadline now: it waits for the fd alone
+		if (at > clock::now())
+		{
+			arm(w, at);
+			continue;
+		}
+		// Due already: wake it as its timer would. It clears its waiter slot itself.
+		w.timed = true;
+		w.claimed = true;
+		wake(w);
+		notify();
+	}
 }
 
 // Handles one poller event: wakes the waiter, or remembers the edge for the next wait.
@@ -240,12 +340,17 @@ fn void fd_ready(Fd fd, bool write) @private
 	if (fd >= descs.len) return;
 	PollDesc* d = &descs[fd];
 	Coro** waiter = write ? &d.writer : &d.reader;
-	if (!*waiter)
+	Coro* c = *waiter;
+	if (!c || !untime(c))
 	{
+		// Nobody waits, or the deadline beat this edge: keep it for the next wait.
 		*(write ? &d.can_write : &d.can_read) = true;
+		if (!c) return;
+		*waiter = null;
+		io_waiting--;
 		return;
 	}
-	wake(*waiter);
+	wake(c);
 	*waiter = null;
 	io_waiting--;
 }
