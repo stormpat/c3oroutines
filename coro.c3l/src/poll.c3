@@ -110,12 +110,14 @@ fn void? close(Fd fd)
 	if (err) return io::UNKNOWN_ERROR~;
 }
 
-// Starts watching fd, forgetting any state left by an earlier fd with the same number.
+// Starts watching fd, forgetting stale edges left by an earlier fd with the same number.
+// Waiters stay: coro::close() clears them, so a live waiter means fd is still the same one.
 // Called with sched_lock held.
 fn void? register(Fd fd) @private
 {
 	if (poll_register(fd)) return io::UNKNOWN_ERROR~;
-	*desc(fd) = { .registered = true };
+	PollDesc* d = desc(fd);
+	*d = { .reader = d.reader, .writer = d.writer, .registered = true };
 }
 
 fn PollDesc* desc(Fd fd) @private

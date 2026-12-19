@@ -357,3 +357,39 @@ fn void test_second_fd_waiter_is_busy() @test
 	coro::run(1)!!;
 	assert(busy_got == 1 && busy_failed == 1);
 }
+
+// --- nonblock() again on an fd keeps the task already waiting on it ---
+
+CInt[2] renb_fds;
+char renb_got;
+
+fn void renb_reader(void* arg)
+{
+	char[1] b;
+	assert(coro::read(renb_fds[0], &b)!! == 1);
+	renb_got = b[0];
+}
+
+fn void renb_writer(void* arg)
+{
+	coro::sleep_ms(5); // the reader parks first
+	coro::nonblock(renb_fds[0])!!;
+	coro::write(renb_fds[1], "y")!!;
+}
+
+fn void test_nonblock_again_keeps_waiter() @test
+{
+	assert(posix::pipe(&renb_fds) == 0);
+	defer
+	{
+		coro::close(renb_fds[0])!!;
+		coro::close(renb_fds[1])!!;
+	}
+	coro::nonblock(renb_fds[0])!!;
+	coro::nonblock(renb_fds[1])!!;
+	renb_got = 0;
+	coro::spawn(&renb_reader, null)!!;
+	coro::spawn(&renb_writer, null)!!;
+	coro::run(1)!!;
+	assert(renb_got == 'y');
+}
