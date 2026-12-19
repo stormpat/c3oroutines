@@ -99,6 +99,7 @@ usz active @private; // workers not idle; only they push to their own queue
 usz offloaded @private; // parked tasks whose blocking() call runs on a pool thread
 bool stopping @private;
 bool deadlocked @private;
+bool running @private; // inside run(); a second run() (say from a blocking() job) would hang
 // Atomic: changed without sched_lock.
 usz parked_count @private;
 usz idle @private; // workers waiting on work_ready
@@ -236,6 +237,9 @@ fn void? spawn(CoroFn func, void* arg, sz stack_size = DEFAULT_STACK_SIZE)
 *>
 fn void? run(int workers = 0)
 {
+	if (@atomic_load(running)) abort("run() called while run() is running");
+	@atomic_store(running, true);
+	defer @atomic_store(running, false);
 	if (workers <= 0) workers = os::num_cpu();
 	procs = mem::new_array(Proc, workers);
 	defer mem::free(procs.ptr);
