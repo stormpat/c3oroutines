@@ -116,3 +116,14 @@ fn void test_next_slot_does_not_starve_queue() @test
 	pong.free();
 	assert(bystander_done);
 }
+
+// A stack size of 0 or less fails instead of crashing the task later.
+fn void test_bad_stack_size() @test
+{
+	assert(@catch(coro::spawn(&noop_task, null, 0)));
+	assert(@catch(coro::spawn(&noop_task, null, -1)));
+}
+
+fn void noop_task(void* arg)
+{
+}
