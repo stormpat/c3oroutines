@@ -8,8 +8,8 @@
 
  Each fd is registered once, edge-triggered, like Go: no syscall per wait beyond the read or write itself.
 
- Close such fds with coro::close(): the OS drops a closed fd silently, so after a plain close() a new fd
- with the same number could look registered and its waiters would never wake.
+ Close such fds with coro::close(): it drops the poller's registration and state for the fd, so after a
+ plain close() a new fd with the same number could look registered and its waiters would never wake.
 
  shortcut: one waiting task per fd and direction; a second one gets io::BUSY. Go queues them.
  shortcut: an fd number reused by another thread between coro::close() and a woken waiter's retry
@@ -30,6 +30,7 @@ extern fn CInt poll_init() @cname("coro_poll_init") @private;
 extern fn CInt poll_register(Fd fd) @cname("coro_poll_register") @private;
 extern fn CInt poll_wait(CInt* out, CInt max, long timeout_ns) @cname("coro_poll_wait") @private;
 extern fn void poll_wake() @cname("coro_poll_wake") @private;
+extern fn void poll_forget(Fd fd) @cname("coro_poll_forget") @private;
 extern fn CInt set_nonblock(Fd fd) @cname("coro_nonblock") @private;
 
 // Poll state of one fd.
@@ -93,6 +94,7 @@ fn void? close(Fd fd)
 	sched_lock.lock();
 	defer sched_lock.unlock();
 	// Closed under the lock: a woken waiter's retry can't reach wait_fd() before the fd is gone.
+	if (fd >= 0 && fd < descs.len && descs[fd].registered) poll_forget(fd);
 	CInt err = libc::close(fd);
 	if (fd >= 0 && fd < descs.len)
 	{

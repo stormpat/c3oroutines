@@ -84,6 +84,13 @@ void coro_poll_wake(void)
 	(void)!write(wake_fd, &one, sizeof one);
 }
 
+// Called before close(fd). epoll watches the open file, not the fd: while a dup of fd is still open
+// (or a fork child's copy), closing fd alone leaves a registration that reports the old fd number.
+void coro_poll_forget(int fd)
+{
+	(void)epoll_ctl(ep, EPOLL_CTL_DEL, fd, NULL);
+}
+
 #else
 
 #include <sys/event.h>
@@ -137,6 +144,12 @@ void coro_poll_wake(void)
 	struct kevent ev;
 	EV_SET(&ev, 0, EVFILT_USER, 0, NOTE_TRIGGER, 0, 0);
 	kevent(kq, &ev, 1, 0, 0, 0);
+}
+
+// kqueue drops an fd's events when that fd is closed, dup or not.
+void coro_poll_forget(int fd)
+{
+	(void)fd;
 }
 
 #endif
