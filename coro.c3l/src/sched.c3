@@ -53,10 +53,13 @@ faultdef DEADLOCK, CHANNEL_CLOSED;
 // after a few microseconds. Matters only for tasks that compute for long without yielding.
 struct Proc @private
 {
-	Mutex lock; // guards all three
+	Mutex lock; // guards queue, next and timers
 	Queue queue;
 	Coro* next; // a task readied by the running one: runs right after it, on this core
 	PriorityQueue{Timer} timers; // sleep_ms() of tasks on this worker
+	// Owner only, no lock: free default-size stacks; see Coro.free().
+	VirtualMemory[LOCAL_STACKS] stacks;
+	int stack_count;
 }
 
 fn void Proc.push(&self, Coro* c)
@@ -278,6 +281,7 @@ fn void? run(int workers = 0)
 
 	worker(&procs[0]);
 	foreach (t : threads[:started]) (void)t.join();
+	foreach (&p : procs) p.flush_stacks();
 	trim_stacks();
 	if (deadlocked) return DEADLOCK~;
 }

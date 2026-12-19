@@ -35,9 +35,12 @@ struct Coro
 
 // Freed default-size stacks, reused by the next init() to skip mmap/mprotect/munmap. munmap is the
 // costly one (a TLB flush on every core), so the cache grows without limit and trim_stacks() unmaps it.
-// shortcut: one global cache behind a mutex, and memory only goes back to the OS when run() returns,
-// so a long-running server keeps its peak; Go returns memory in the background.
+// Each worker keeps up to LOCAL_STACKS of its own without a lock and trades half with the global cache
+// when it runs dry or fills up, like Go's per-P stack cache.
+// shortcut: memory only goes back to the OS when run() returns, so a long-running server keeps its
+// peak; Go returns memory in the background.
 const int KEPT_STACKS @private = 256;
+const int LOCAL_STACKS @private = 32;
 // One mmap per 64 stacks (8 MB of address space) instead of one per stack, for bursts of spawns.
 const int STACK_BATCH @private = 64;
 Mutex stack_lock @private;
@@ -137,9 +140,25 @@ fn void Coro.free(&self)
 		(void)stack.destroy();
 		return;
 	}
+	Proc* p = proc();
+	if (p && p.stack_count < LOCAL_STACKS)
+	{
+		p.stacks[p.stack_count++] = stack;
+		return;
+	}
 	stack_lock.lock();
 	defer stack_lock.unlock();
 	stack_cache.push(stack);
+	// This worker's cache is full: hand half of it over, so its next frees stay local.
+	if (p) while (p.stack_count > LOCAL_STACKS / 2) stack_cache.push(p.stacks[--p.stack_count]);
+}
+
+// Moves a worker's cached stacks to the global cache. Called by run() once its workers are gone.
+fn void Proc.flush_stacks(&self) @private
+{
+	stack_lock.lock();
+	defer stack_lock.unlock();
+	while (self.stack_count) stack_cache.push(self.stacks[--self.stack_count]);
 }
 
 // Keeps KEPT_STACKS cached stacks and unmaps the rest, with one munmap per run of adjacent stacks.
@@ -174,10 +193,15 @@ fn VirtualMemory? new_stack(sz stack_size) @private
 {
 	if (stack_size == DEFAULT_STACK_SIZE)
 	{
+		Proc* p = proc();
+		if (p && p.stack_count) return p.stacks[--p.stack_count];
 		stack_lock.lock();
 		defer stack_lock.unlock();
-		if (try stack = stack_cache.pop()) return stack;
-		return new_batch();
+		VirtualMemory stack = stack_cache.pop() ?? new_batch()!;
+		// Refill this worker's cache, so its next spawns skip the lock.
+		if (p) while (p.stack_count < LOCAL_STACKS / 2
+			&& stack_cache.len()) p.stacks[p.stack_count++] = stack_cache.pop()!!;
+		return stack;
 	}
 	VirtualMemory stack = vm::virtual_alloc(stack_size + GUARD_SIZE, READWRITE)!;
 	if (catch err = stack.protect(0, GUARD_SIZE, PROTECTED))
