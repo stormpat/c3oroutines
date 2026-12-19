@@ -15,11 +15,21 @@
 static int ep = -1;
 static int wake_fd = -1;
 
-// Linux can't turn off SIGPIPE per fd, so the whole process ignores it, as Rust's runtime does: a
-// write to a closed peer fails with EPIPE. shortcut: `prog | head` then sees write errors instead of dying.
+static void on_sigpipe(int sig) { (void)sig; }
+
+// Linux can't turn off SIGPIPE per fd, so the process catches it and a write to a closed peer fails
+// with EPIPE. A handler like Go's, not SIG_IGN: children started with exec get the default back, where
+// an ignored SIGPIPE would be inherited. Left alone if the program set its own disposition.
+// shortcut: `prog | head` sees write errors instead of dying, until a CLI needs to die quietly in a pipe
+// (Go re-raises SIGPIPE for EPIPE on fds 1 and 2).
 int coro_poll_init(void)
 {
-	signal(SIGPIPE, SIG_IGN);
+	struct sigaction old;
+	if (!sigaction(SIGPIPE, NULL, &old) && old.sa_handler == SIG_DFL) {
+		struct sigaction sa = { .sa_handler = on_sigpipe, .sa_flags = SA_RESTART };
+		sigemptyset(&sa.sa_mask);
+		sigaction(SIGPIPE, &sa, NULL);
+	}
 	ep = epoll_create1(EPOLL_CLOEXEC);
 	wake_fd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
 	if (ep < 0 || wake_fd < 0) return -1;

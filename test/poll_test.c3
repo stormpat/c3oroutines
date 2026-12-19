@@ -436,3 +436,10 @@ fn void test_poller_takes_cpu_work() @test
 	// 4 x 60 ms on 2 workers: ~120 ms in parallel, 240 ms if the poller never helps.
 	assert(burns_ms < 200, "4 burns took %d ms", burns_ms);
 }
+
+// --- programs started by ours get SIGPIPE's default back (an ignored SIGPIPE would be inherited) ---
+
+fn void test_child_dies_of_sigpipe() @test
+{
+	assert(libc::system("kill -PIPE $$; exit 0") != 0, "the child shell survived SIGPIPE");
+}
