@@ -222,8 +222,8 @@ fn bool in_task() @private => proc() && current() && !current().prev;
 
 <*
  Takes the current task off the run queue until someone calls ready() on it.
- The caller holds lock (the channel's); the worker unlocks it only after the task has switched out,
- so another thread can't ready() and resume the task while it is still on this stack.
+ The caller holds lock (the channel's, or sched_lock for an fd); the worker unlocks it only after the
+ task has switched out, so another thread can't ready() and resume the task while it is still on this stack.
 
  @require current() != null : "park() called outside a task"
 *>
@@ -234,16 +234,6 @@ fn void park(Mutex* lock, Wait wait) @private
 	c.wait = wait;
 	c.park_lock = lock;
 	atomic::fetch_add(&parked[wait.ordinal], (usz)1);
-	yield();
-}
-
-// park() for fd waits: the caller holds sched_lock, which the worker unlocks after the switch.
-fn void park_locked(Coro* c) @private
-{
-	c.parked = true;
-	c.wait = FD;
-	c.park_lock = &sched_lock;
-	atomic::fetch_add(&parked[Wait.FD.ordinal], (usz)1);
 	yield();
 }
 

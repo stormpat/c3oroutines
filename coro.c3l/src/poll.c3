@@ -204,7 +204,7 @@ fn void? wait_fd(Fd fd, bool write) @private
 	}
 	*waiter = c;
 	io_waiting++;
-	park_locked(c);
+	park(&sched_lock, FD);
 }
 
 // Handles one poller event: wakes the waiter, or remembers the edge for the next wait.
