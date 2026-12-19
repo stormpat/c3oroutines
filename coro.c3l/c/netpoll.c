@@ -2,6 +2,7 @@
 // struct kevent or epoll_event.
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <time.h>
 
 #if defined(__linux__)
@@ -43,9 +44,11 @@ int coro_poll_wait(int *out, int max, long long timeout_ns)
 	struct epoll_event evs[32];
 	max /= 2;
 	if (max > 32) max = 32;
-	// Round up: a 0.5 ms timeout must not become a 0 ms busy poll.
-	int ms = timeout_ns < 0 ? -1 : (int)((timeout_ns + 999999) / 1000000);
-	int n = epoll_wait(ep, evs, max, ms);
+	// Round up: a 0.5 ms timeout must not become a 0 ms busy poll. Clamp: past ~24.8 days the int wraps
+	// negative, which epoll takes as "wait forever"; waking early just polls again.
+	long long ms = timeout_ns < 0 ? -1 : (timeout_ns + 999999) / 1000000;
+	if (ms > INT_MAX) ms = INT_MAX;
+	int n = epoll_wait(ep, evs, max, (int)ms);
 	if (n < 0) return errno == EINTR ? 0 : -1;
 	int k = 0;
 	for (int i = 0; i < n; i++)
