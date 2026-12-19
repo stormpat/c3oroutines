@@ -62,7 +62,8 @@ fn void sleep_ms(long ms)
 	}
 	Coro* c = current();
 	Proc* p = proc();
-	Clock at = clock::now() + time::ms(ms);
+	// ~31 years: far below where ms to ns overflows, so a huge value can't wrap into the past.
+	Clock at = clock::now() + time::ms(min(ms, 1_000_000_000_000));
 	p.lock.lock();
 	atomic::fetch_add(&timer_count, (usz)1);
 	p.timers.push({ at, c });
