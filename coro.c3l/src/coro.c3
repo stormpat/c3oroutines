@@ -22,6 +22,7 @@ struct Coro
 	void* caller_sp;
 	Coro* prev;
 	Coro* next; // link in a run queue
+	Coro* wait_next; // link in a Chan's receivers
 	CoroFn func;
 	void* arg;
 	VirtualMemory stack;
@@ -32,6 +33,7 @@ struct Coro
 	Mutex* park_lock; // unlocked by the worker once the task has switched out
 	void* xfer; // channel value slot while parked in send/recv
 	bool xfer_ok; // false when woken by close
+	Proc* timer; // whose heap holds this task's recv timeout; set and cleared under the channel lock
 }
 
 // Freed default-size stacks, reused by the next init() to skip mmap/mprotect/munmap. munmap is the

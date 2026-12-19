@@ -18,14 +18,17 @@ struct Queue @private
 	Coro* head;
 	Coro* tail;
 	sz len;
+	bool waits; // links through Coro.wait_next: a timed-out receiver sits on a run queue while still on it
 }
+
+fn Coro** Queue.link(&self, Coro* c) @inline => self.waits ? &c.wait_next : &c.next;
 
 fn void Queue.push(&self, Coro* c)
 {
-	c.next = null;
+	*self.link(c) = null;
 	if (self.tail)
 	{
-		self.tail.next = c;
+		*self.link(self.tail) = c;
 	}
 	else
 	{
@@ -39,13 +42,34 @@ fn Coro* Queue.pop(&self)
 {
 	Coro* c = self.head;
 	if (!c) return null;
-	self.head = c.next;
+	self.head = *self.link(c);
 	if (!self.head) self.tail = null;
 	self.len--;
 	return c;
 }
 
-faultdef DEADLOCK, CHANNEL_CLOSED;
+// Takes c off the queue if it is on it.
+fn void Queue.remove(&self, Coro* c)
+{
+	Coro* prev;
+	for (Coro* it = self.head; it; prev = it, it = *self.link(it))
+	{
+		if (it != c) continue;
+		if (prev)
+		{
+			*self.link(prev) = *self.link(c);
+		}
+		else
+		{
+			self.head = *self.link(c);
+		}
+		if (self.tail == c) self.tail = prev;
+		self.len--;
+		return;
+	}
+}
+
+faultdef DEADLOCK, CHANNEL_CLOSED, TIMEOUT;
 
 // What a parked task waits in. Only the last four can be left when run() finds a deadlock.
 enum Wait : char (String what) @private
@@ -68,7 +92,7 @@ struct Proc @private
 	Mutex lock; // guards queue, next and timers
 	Queue queue;
 	Coro* next; // a task readied by the running one: runs right after it, on this core
-	PriorityQueue{Timer} timers; // sleep_ms() of tasks on this worker
+	PriorityQueue{Timer} timers; // sleep_ms() and recv timeouts of tasks on this worker
 	// Owner only, no lock: free default-size stacks; see Coro.free().
 	VirtualMemory[LOCAL_STACKS] stacks;
 	int stack_count;

@@ -61,16 +61,57 @@ fn void sleep_ms(long ms)
 		thread::sleep_ms(ms);
 		return;
 	}
+	park_timed(null, ms, SLEEP);
+}
+
+<*
+ Parks the current task until its timer fires in ms milliseconds. With a lock (a channel's, held by the
+ caller), ready() can wake it sooner, after cancel_timer(); the lock is released once the timer is set.
+*>
+fn void park_timed(Mutex* lock, long ms, Wait wait) @private
+{
 	Coro* c = current();
 	Proc* p = proc();
 	// ~31 years: far below where ms to ns overflows, so a huge value can't wrap into the past.
 	Clock at = clock::now() + time::ms(min(ms, 1_000_000_000_000));
 	p.lock.lock();
+	if (lock)
+	{
+		c.timer = p;
+		lock.unlock(); // a waker now blocks on p.lock in cancel_timer() until the task has switched out
+	}
 	atomic::fetch_add(&timer_count, (usz)1);
 	p.timers.push({ at, c });
 	// A poller that scanned this heap before the push set polling first, so we see it and wake it.
 	if (@atomic_load(polling) && at < @atomic_load(poll_until)) poll_wake();
-	park(&p.lock, SLEEP);
+	park(&p.lock, wait);
+}
+
+<*
+ Cancels the timer of a task parked by park_timed() with a lock, before waking it. Called with that lock
+ held. Returns false when the timer has fired already: it wakes the task, so the caller must not.
+
+ shortcut: a linear search of the heap; fine for hundreds of timers per worker, an indexed heap beyond.
+*>
+fn bool cancel_timer(Coro* c) @private
+{
+	Proc* p = c.timer;
+	if (!p) return true;
+	p.lock.lock();
+	defer p.lock.unlock();
+	foreach (i, t : p.timers.heap)
+	{
+		if (t.c != c) continue;
+		// Sift it to the root as if it were due first, then pop it. std's remove_at breaks the heap.
+		for (sz j = i; j > 0; j = (j - 1) / 2) p.timers.heap.swap(j, (j - 1) / 2);
+		(void)p.timers.pop();
+		c.timer = null;
+		atomic::fetch_sub(&timer_count, (usz)1);
+		// A poller sleeping until this timer would keep run() waiting for nothing.
+		if (@atomic_load(polling) && t.at <= @atomic_load(poll_until)) poll_wake();
+		return true;
+	}
+	return false;
 }
 
 <*
@@ -239,6 +280,8 @@ fn void poll(bool block) @private
 	{
 		Clock at = next_timer();
 		if (at != clock::FAR_FUTURE) timeout = max(0, (long)at - (long)now);
+		// The timer that sent us here was cancelled since: nothing would end the wait.
+		if (at == clock::FAR_FUTURE && !io_waiting) timeout = 0;
 	}
 	@atomic_store(poll_until, timeout < 0 ? clock::FAR_FUTURE : (Clock)((long)now + timeout));
 	sched_lock.unlock();
