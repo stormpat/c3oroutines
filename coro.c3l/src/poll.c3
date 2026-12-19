@@ -1,6 +1,6 @@
 <*
  Timers and fd readiness. sleep_ms(), read() and write() park the task instead of blocking its worker.
- A worker with nothing to run becomes the poller: it waits in kqueue for the nearest timer or a ready
+ A worker with nothing to run becomes the poller: it waits in kqueue or epoll for the nearest timer or a ready
  fd, like Go's netpoller. Only one worker polls at a time.
 
  Each worker keeps its own timer heap, so sleeping tasks on different cores don't share a lock. A worker
@@ -8,7 +8,7 @@
 
  Each fd is registered once, edge-triggered, like Go: no syscall per wait beyond the read or write itself.
 
- Close such fds with coro::close(): kqueue drops a closed fd silently, so after a plain close() a new fd
+ Close such fds with coro::close(): the OS drops a closed fd silently, so after a plain close() a new fd
  with the same number could look registered and its waiters would never wake.
 
  shortcut: one waiting task per fd and direction; a second one gets io::BUSY. Go queues them.
@@ -177,7 +177,7 @@ fn void? wait_fd(Fd fd, bool write) @private
 	if (!in_task()) return io::WOULD_BLOCK~;
 	Coro* c = current();
 	sched_lock.lock();
-	// An fd made non-blocking by someone else: kqueue reports its current state when it is added.
+	// An fd made non-blocking by someone else: the poller reports its current state when it is added.
 	if (!desc(fd).registered)
 	{
 		if (catch err = register(fd))
@@ -205,7 +205,7 @@ fn void? wait_fd(Fd fd, bool write) @private
 	park_locked(c);
 }
 
-// Handles one kqueue event: wakes the waiter, or remembers the edge for the next wait.
+// Handles one poller event: wakes the waiter, or remembers the edge for the next wait.
 // Called with sched_lock held.
 fn void fd_ready(Fd fd, bool write) @private
 {
@@ -243,7 +243,7 @@ fn void poll(bool block) @private
 
 	CInt[64] events;
 	CInt n = poll_wait(&events, events.len, timeout);
-	if (n < 0) abort("kevent failed");
+	if (n < 0) abort("poll_wait failed");
 
 	sched_lock.lock();
 	@atomic_store(polling, false);

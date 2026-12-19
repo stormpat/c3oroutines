@@ -1,9 +1,79 @@
-// kqueue wrapper for the scheduler's poller. In C so C3 never has to mirror struct kevent.
-// shortcut: macOS/BSD only; Linux needs an epoll version of these five functions.
+// Poller for the scheduler: kqueue on macOS/BSD, epoll on Linux. In C so C3 never has to mirror
+// struct kevent or epoll_event.
 #include <errno.h>
 #include <fcntl.h>
-#include <sys/event.h>
 #include <time.h>
+
+#if defined(__linux__)
+
+#include <signal.h>
+#include <sys/epoll.h>
+#include <sys/eventfd.h>
+#include <unistd.h>
+
+static int ep = -1;
+static int wake_fd = -1;
+
+// Linux can't turn off SIGPIPE per fd, so the whole process ignores it, as Rust's runtime does: a
+// write to a closed peer fails with EPIPE. shortcut: `prog | head` then sees write errors instead of dying.
+int coro_poll_init(void)
+{
+	signal(SIGPIPE, SIG_IGN);
+	ep = epoll_create1(EPOLL_CLOEXEC);
+	wake_fd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
+	if (ep < 0 || wake_fd < 0) return -1;
+	struct epoll_event ev = { .events = EPOLLIN, .data.fd = wake_fd }; // level-triggered, drained in wait
+	return epoll_ctl(ep, EPOLL_CTL_ADD, wake_fd, &ev);
+}
+
+// One edge-triggered registration for both directions. Adding reports the fd's current state, like
+// kqueue. EEXIST: registered before (nonblock() again, or a dup'd fd still open), so just refresh it.
+int coro_poll_register(int fd)
+{
+	struct epoll_event ev = { .events = EPOLLIN | EPOLLOUT | EPOLLRDHUP | EPOLLET, .data.fd = fd };
+	if (!epoll_ctl(ep, EPOLL_CTL_ADD, fd, &ev)) return 0;
+	if (errno != EEXIST) return -1;
+	return epoll_ctl(ep, EPOLL_CTL_MOD, fd, &ev);
+}
+
+// Same contract as the kqueue version. One epoll event can be readable and writable at once, so it
+// asks for at most max / 2 events. Hang-up and errors count as both, so both waiters wake and retry.
+int coro_poll_wait(int *out, int max, long long timeout_ns)
+{
+	struct epoll_event evs[32];
+	max /= 2;
+	if (max > 32) max = 32;
+	// Round up: a 0.5 ms timeout must not become a 0 ms busy poll.
+	int ms = timeout_ns < 0 ? -1 : (int)((timeout_ns + 999999) / 1000000);
+	int n = epoll_wait(ep, evs, max, ms);
+	if (n < 0) return errno == EINTR ? 0 : -1;
+	int k = 0;
+	for (int i = 0; i < n; i++)
+	{
+		int fd = evs[i].data.fd;
+		unsigned e = evs[i].events;
+		if (fd == wake_fd)
+		{
+			unsigned long long v;
+			(void)!read(wake_fd, &v, sizeof v);
+			continue;
+		}
+		if (e & (EPOLLIN | EPOLLRDHUP | EPOLLHUP | EPOLLERR)) out[k++] = fd * 2;
+		if (e & (EPOLLOUT | EPOLLHUP | EPOLLERR)) out[k++] = fd * 2 + 1;
+	}
+	return k;
+}
+
+// Interrupts a coro_poll_wait running on another thread.
+void coro_poll_wake(void)
+{
+	unsigned long long one = 1;
+	(void)!write(wake_fd, &one, sizeof one);
+}
+
+#else
+
+#include <sys/event.h>
 
 static int kq = -1;
 
@@ -55,6 +125,8 @@ void coro_poll_wake(void)
 	EV_SET(&ev, 0, EVFILT_USER, 0, NOTE_TRIGGER, 0, 0);
 	kevent(kq, &ev, 1, 0, 0, 0);
 }
+
+#endif
 
 int coro_nonblock(int fd)
 {

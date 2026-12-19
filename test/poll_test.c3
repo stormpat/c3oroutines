@@ -166,7 +166,7 @@ fn void pair_reader(void* arg)
 	sz got_len;
 	while (got_len < back.len) got_len += coro::read(pair_fds[id][0], back[got_len..])!!;
 	coro::close(pair_fds[id][0])!!;
-	echoed.send(*(long*)&back);
+	echoed.send(bitcast(back, long));
 }
 
 fn void test_many_pipes_mixed() @test

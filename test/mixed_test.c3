@@ -77,7 +77,7 @@ fn void file_task(void* arg)
 	char[long::size] back;
 	file::load_buffer(name, &back)!!;
 	file::delete(name);
-	file_results.send(*(long*)&back);
+	file_results.send(bitcast(back, long));
 }
 
 fn void test_file_io_mixed_with_cpu() @test

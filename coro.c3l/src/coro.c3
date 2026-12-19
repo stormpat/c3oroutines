@@ -154,7 +154,7 @@ fn void Coro.free(&self)
 }
 
 // Moves a worker's cached stacks to the global cache. Called by run() once its workers are gone.
-fn void Proc.flush_stacks(&self) @private
+fn void Proc.flush_stacks(&self)
 {
 	stack_lock.lock();
 	defer stack_lock.unlock();

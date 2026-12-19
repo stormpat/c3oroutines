@@ -147,7 +147,7 @@ fn void save_and_load(void* arg)
 	char[long::size] back;
 	file::load_buffer(name, &back)!!;
 	file::delete(name)!!;
-	job.back = *(long*)&back;
+	job.back = bitcast(back, long);
 }
 
 fn void file_task(void* arg)

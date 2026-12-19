@@ -128,7 +128,7 @@ fn void init_sched() @init @private
 {
 	sched_lock.init()!!;
 	work_ready.init()!!;
-	if (poll_init()) abort("kqueue failed");
+	if (poll_init()) abort("poller init failed");
 }
 
 // Wakes a worker for a task on the shared queue. Called with sched_lock held.
@@ -166,7 +166,7 @@ fn void enqueue(Coro* c, bool next = false) @private
 	thread::fence(SEQ_CONSISTENT);
 	if (!@atomic_load(idle))
 	{
-		// No idle worker to steal it, but the poller may sit in kevent with nothing to do.
+		// No idle worker to steal it, but the poller may sit in kevent/epoll_wait with nothing to do.
 		if (@atomic_load(polling)) poll_wake();
 		return;
 	}
