@@ -11,6 +11,10 @@ alias CoroFn = fn void(void* arg);
 
 // Pages are only backed by memory once touched, so a task that uses 4K costs 4K of RAM, not 64K.
 const sz DEFAULT_STACK_SIZE = 64 * 1024;
+// PROT_NONE below each stack. C3 emits no stack probes, so a frame bigger than this guard can jump it
+// and write into the next stack of a batch. It costs address space only.
+// shortcut: a frame over 64 KB (several big locals) can still jump it; Go checks the stack in each prologue.
+const sz GUARD_SIZE @private = 64 * 1024;
 
 struct Coro
 {
@@ -34,7 +38,7 @@ struct Coro
 // shortcut: one global cache behind a mutex, and memory only goes back to the OS when run() returns,
 // so a long-running server keeps its peak; Go returns memory in the background.
 const int KEPT_STACKS @private = 256;
-// One mmap per 64 stacks (5 MB of address space) instead of one per stack, for bursts of spawns.
+// One mmap per 64 stacks (8 MB of address space) instead of one per stack, for bursts of spawns.
 const int STACK_BATCH @private = 64;
 Mutex stack_lock @private;
 List{VirtualMemory} stack_cache @private;
@@ -57,7 +61,7 @@ extern fn void trampoline() @cname("coro_trampoline");
 
 <*
  Sets up a coroutine that will run func(arg) on its own stack. Nothing runs until the first resume().
- The stack gets a guard page below it, so an overflow crashes instead of corrupting memory.
+ The stack gets a 64 KB guard below it, so an overflow crashes instead of corrupting memory.
 *>
 fn void? Coro.init(&self, CoroFn func, void* arg, sz stack_size = DEFAULT_STACK_SIZE)
 {
@@ -124,7 +128,7 @@ fn bool Coro.is_done(&self) => self.done;
 fn void Coro.free(&self)
 {
 	VirtualMemory stack = self.stack;
-	if (stack.size != DEFAULT_STACK_SIZE + mem::os_pagesize())
+	if (stack.size != DEFAULT_STACK_SIZE + GUARD_SIZE)
 	{
 		(void)stack.destroy();
 		return;
@@ -161,7 +165,7 @@ fn void trim_stacks() @private
 	stack_cache.size = KEPT_STACKS;
 }
 
-// A stack with a guard page below it, from the cache when the size is the default.
+// A stack with a guard below it, from the cache when the size is the default.
 fn VirtualMemory? new_stack(sz stack_size) @private
 {
 	if (stack_size == DEFAULT_STACK_SIZE)
@@ -171,9 +175,8 @@ fn VirtualMemory? new_stack(sz stack_size) @private
 		if (try stack = stack_cache.pop()) return stack;
 		return new_batch();
 	}
-	sz page = mem::os_pagesize();
-	VirtualMemory stack = vm::virtual_alloc(stack_size + page, READWRITE)!;
-	if (catch err = stack.protect(0, page, PROTECTED))
+	VirtualMemory stack = vm::virtual_alloc(stack_size + GUARD_SIZE, READWRITE)!;
+	if (catch err = stack.protect(0, GUARD_SIZE, PROTECTED))
 	{
 		(void)stack.destroy();
 		return err~;
@@ -185,12 +188,12 @@ fn VirtualMemory? new_stack(sz stack_size) @private
 // munmap works on part of a mapping, so stacks of a batch can be unmapped on their own or together.
 fn VirtualMemory? new_batch() @private
 {
-	sz size = DEFAULT_STACK_SIZE + mem::os_pagesize();
+	sz size = DEFAULT_STACK_SIZE + GUARD_SIZE;
 	VirtualMemory batch = vm::virtual_alloc(size * STACK_BATCH, READWRITE)!;
 	for (int i = 0; i < STACK_BATCH; i++)
 	{
 		VirtualMemory stack = { batch.ptr + i * size, size, READWRITE };
-		if (catch err = stack.protect(0, mem::os_pagesize(), PROTECTED))
+		if (catch err = stack.protect(0, GUARD_SIZE, PROTECTED))
 		{
 			// Unmap the stacks not guarded yet; stack 0 and the cached ones stay valid.
 			(void)vm::release(stack.ptr, size * (sz)(STACK_BATCH - i));
