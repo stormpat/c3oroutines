@@ -6,9 +6,7 @@
 module timeout;
 import std::io, coro, coro::chan;
 
-Chan{int} beats;
-
-fn void worker(void* arg)
+fn void worker(Chan{int}* beats)
 {
 	for (int i = 1; i <= 5; i++)
 	{
@@ -18,7 +16,7 @@ fn void worker(void* arg)
 	// Hangs up without a close, like a peer that crashed.
 }
 
-fn void watcher(void* arg)
+fn void watcher(Chan{int}* beats)
 {
 	while (true)
 	{
@@ -34,9 +32,10 @@ fn void watcher(void* arg)
 
 fn void main()
 {
+	Chan{int} beats;
 	beats.init()!!;
 	defer beats.free();
-	coro::spawn_ptr(&worker, null)!!;
-	coro::spawn_ptr(&watcher, null)!!;
+	coro::spawn(&worker, &beats)!!;
+	coro::spawn(&watcher, &beats)!!;
 	coro::run()!!;
 }

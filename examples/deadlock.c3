@@ -6,18 +6,17 @@
 module deadlock;
 import std::io, coro, coro::chan;
 
-Chan{int} never;
-
-fn void waiter(void* arg)
+fn void waiter(Chan{int}* never)
 {
 	if (catch err = never.recv()) io::printfn("waiter woke up: %s", err);
 }
 
 fn void main()
 {
+	Chan{int} never;
 	never.init()!!;
 	defer never.free();
-	coro::spawn_ptr(&waiter, null)!!;
+	coro::spawn(&waiter, &never)!!;
 	if (catch err = coro::run()) io::printfn("run() returned %s", err);
 	never.close();
 	coro::run()!!;

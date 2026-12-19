@@ -6,26 +6,24 @@
 module pipe;
 import std::io, std::os::posix, libc, coro;
 
-Fd[2] fds;
-
-fn void writer(void* arg)
+fn void writer(Fd fd)
 {
-	defer coro::close(fds[1])!!;
+	defer coro::close(fd)!!;
 	for (int i = 1; i <= 3; i++)
 	{
 		char[32] buf;
-		coro::write(fds[1], io::bprintf(&buf, "line %d\n", i)!!)!!;
+		coro::write(fd, io::bprintf(&buf, "line %d\n", i)!!)!!;
 		coro::sleep_ms(20);
 	}
 }
 
-fn void reader(void* arg)
+fn void reader(Fd fd)
 {
-	defer coro::close(fds[0])!!;
+	defer coro::close(fd)!!;
 	char[64] buf;
 	while (true)
 	{
-		sz n = coro::read(fds[0], &buf)!!; // parks until the writer sends; 0 once it closed
+		sz n = coro::read(fd, &buf)!!; // parks until the writer sends; 0 once it closed
 		if (!n) return;
 		io::printf("read: %s", (String)buf[:n]);
 	}
@@ -33,10 +31,11 @@ fn void reader(void* arg)
 
 fn void main()
 {
+	Fd[2] fds;
 	if (posix::pipe(&fds)) abort("pipe failed");
 	coro::nonblock(fds[0])!!;
 	coro::nonblock(fds[1])!!;
-	coro::spawn_ptr(&reader, null)!!;
-	coro::spawn_ptr(&writer, null)!!;
+	coro::spawn(&reader, fds[0])!!;
+	coro::spawn(&writer, fds[1])!!;
 	coro::run(1)!!; // one worker: the reader parks instead of holding it
 }

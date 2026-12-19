@@ -7,17 +7,9 @@ import std::io, std::net::tcp, coro;
 
 const int PORT = 8080;
 
-// The libc heap, not mem: a connection's task may end on another worker thread than the one that accepted it.
-macro Allocator heap() => &allocators::LIBC_ALLOCATOR;
-
-fn void handle(void* arg)
+fn void handle(TcpSocket conn)
 {
-	TcpSocket* conn = arg;
-	defer
-	{
-		(void)coro::close(conn.sock);
-		alloc::free(heap(), conn);
-	}
+	defer (void)coro::close(conn.sock);
 	char[4096] buf;
 	while (true)
 	{
@@ -27,7 +19,7 @@ fn void handle(void* arg)
 	}
 }
 
-fn void serve(void* arg)
+fn void serve()
 {
 	TcpServerSocket server = coro::listen("0.0.0.0", PORT)!!;
 	io::printfn("echo server on port %d", PORT);
@@ -39,14 +31,12 @@ fn void serve(void* arg)
 			io::eprintfn("accept: %s", err);
 			continue;
 		}
-		TcpSocket* c = alloc::new(heap(), TcpSocket);
-		*c = conn;
-		coro::spawn_ptr(&handle, c)!!;
+		coro::spawn(&handle, conn)!!; // copies conn, so the next accept() may reuse it
 	}
 }
 
 fn void main()
 {
-	coro::spawn_ptr(&serve, null)!!;
+	coro::spawn(&serve)!!;
 	coro::run()!!;
 }

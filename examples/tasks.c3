@@ -6,12 +6,8 @@
 module tasks;
 import std::io, coro;
 
-// Globals: a task's arg must outlive the code that spawned it, and spawner() returns first.
-String[3] names = { "a", "b", "c" };
-
-fn void count(void* arg)
+fn void count(String name)
 {
-	String name = *(String*)arg;
 	for (int i = 1; i <= 3; i++)
 	{
 		io::printf("%s%d ", name, i);
@@ -19,17 +15,17 @@ fn void count(void* arg)
 	}
 }
 
-// A task may spawn more tasks; this one asks for a bigger stack than the 64 KB default.
+// A task may spawn more tasks. spawner() runs on a 256 KB stack, which only spawn_ptr() can ask for.
 fn void spawner(void* arg)
 {
-	coro::spawn_ptr(&count, &names[2], 256 * 1024)!!;
+	coro::spawn(&count, "c")!!;
 }
 
 fn void main()
 {
-	coro::spawn_ptr(&count, &names[0])!!;
-	coro::spawn_ptr(&count, &names[1])!!;
-	coro::spawn_ptr(&spawner, null)!!;
+	coro::spawn(&count, "a")!!; // the args are copied, like Go's `go count("a")`
+	coro::spawn(&count, "b")!!;
+	coro::spawn_ptr(&spawner, null, 256 * 1024)!!;
 	coro::run(1)!!; // 0, the default, is one worker per CPU
 	io::printn();
 }

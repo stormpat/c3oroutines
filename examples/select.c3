@@ -6,28 +6,25 @@
 module select;
 import std::io, coro, coro::chan;
 
-Chan{int} fast;
-Chan{String} slow;
-
-fn void fast_worker(void* arg)
+fn void fast_worker(Chan{int}* out)
 {
 	for (int i = 1; i <= 4; i++)
 	{
 		coro::sleep_ms(10);
-		fast.send(i);
+		out.send(i);
 	}
 }
 
-fn void slow_worker(void* arg)
+fn void slow_worker(Chan{String}* out)
 {
 	foreach (word : (String[]) { "tick", "tock" })
 	{
 		coro::sleep_ms(25);
-		slow.send(word);
+		out.send(word);
 	}
 }
 
-fn void collector(void* arg)
+fn void collector(Chan{int}* fast, Chan{String}* slow)
 {
 	while (true)
 	{
@@ -46,12 +43,14 @@ fn void collector(void* arg)
 
 fn void main()
 {
+	Chan{int} fast;
 	fast.init()!!;
 	defer fast.free();
+	Chan{String} slow;
 	slow.init()!!;
 	defer slow.free();
-	coro::spawn_ptr(&fast_worker, null)!!;
-	coro::spawn_ptr(&slow_worker, null)!!;
-	coro::spawn_ptr(&collector, null)!!;
+	coro::spawn(&fast_worker, &fast)!!;
+	coro::spawn(&slow_worker, &slow)!!;
+	coro::spawn(&collector, &fast, &slow)!!;
 	coro::run()!!;
 }

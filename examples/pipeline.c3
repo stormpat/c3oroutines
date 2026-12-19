@@ -6,25 +6,22 @@
 module pipeline;
 import std::io, coro, coro::chan;
 
-Chan{int} numbers;
-Chan{int} squares;
-
-fn void generate(void* arg)
+fn void generate(Chan{int}* out)
 {
-	for (int i = 1; i <= 10; i++) numbers.send(i);
-	numbers.close();
+	for (int i = 1; i <= 10; i++) out.send(i);
+	out.close();
 }
 
-fn void square(void* arg)
+fn void square(Chan{int}* in, Chan{int}* out)
 {
-	while (try n = numbers.recv()) squares.send(n * n);
-	squares.close();
+	while (try n = in.recv()) out.send(n * n);
+	out.close();
 }
 
-fn void print(void* arg)
+fn void print(Chan{int}* in)
 {
 	int sum;
-	while (try s = squares.recv())
+	while (try s = in.recv())
 	{
 		io::printf("%d ", s);
 		sum += s;
@@ -34,12 +31,15 @@ fn void print(void* arg)
 
 fn void main()
 {
+	// main's locals live until run() returns, so the tasks may point at them.
+	Chan{int} numbers;
 	numbers.init()!!; // unbuffered: send waits for a receiver
 	defer numbers.free();
+	Chan{int} squares;
 	squares.init(4)!!; // buffered: send waits only when 4 values are queued
 	defer squares.free();
-	coro::spawn_ptr(&generate, null)!!;
-	coro::spawn_ptr(&square, null)!!;
-	coro::spawn_ptr(&print, null)!!;
+	coro::spawn(&generate, &numbers)!!;
+	coro::spawn(&square, &numbers, &squares)!!;
+	coro::spawn(&print, &squares)!!;
 	coro::run()!!;
 }

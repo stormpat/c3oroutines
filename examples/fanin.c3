@@ -1,7 +1,7 @@
 <*
- Fan-in, the Go pattern: functions take and return channels. talk() starts a task that sends on its
- channel and closes it; fan_in() starts one forwarding task per input, merges them all into one channel,
- and closes that once every input is closed. The reader ranges over the merged channel until then.
+ Fan-in, the Go pattern: functions take and return channels. Each talker task sends on its own channel
+ and closes it; fan_in() starts one forwarding task per input, merges them all into one channel, and
+ closes that once every input is closed. The reader ranges over the merged channel until then.
  Run: c3c compile-run --libdir . --lib coro examples/fanin.c3
 *>
 module fanin;
@@ -15,66 +15,44 @@ struct Msg
 	int n;
 }
 
-// Task arguments outlive the call that spawned them, so they go on the shared heap.
-macro Allocator heap() => &allocators::LIBC_ALLOCATOR;
-
-struct Talker
+// Sends three messages, one every ms, then closes out.
+fn void talker(Msgs* out, String name, long ms)
 {
-	Msgs* out;
-	String name;
-	long ms;
-}
-
-// Like Go's `go talk(out, name)`: sends three messages, one every ms, then closes out.
-fn void talk(Msgs* out, String name, long ms)
-{
-	coro::spawn_ptr(&run_talker, alloc::new(heap(), Talker, { out, name, ms }))!!;
-}
-
-fn void run_talker(void* arg)
-{
-	Talker* t = arg;
-	defer alloc::free(heap(), t);
 	for (int i = 1; i <= 3; i++)
 	{
-		coro::sleep_ms(t.ms);
-		t.out.send({ t.name, i });
+		coro::sleep_ms(ms);
+		out.send({ name, i });
 	}
-	t.out.close();
+	out.close();
 }
 
+// Shared by fan_in()'s forwarders. Outlives fan_in(), so it goes on the libc heap: a task may free it on
+// another thread than the one that made it.
 struct Merge
 {
 	Msgs* out;
 	int open; // inputs not closed yet
 }
 
-struct Pipe
-{
-	Msgs* from;
-	Merge* m;
-}
+macro Allocator heap() => &allocators::LIBC_ALLOCATOR;
 
 // Forwards every input to out, and closes out after the last input closes.
 fn void fan_in(Msgs* out, Msgs*[] inputs)
 {
 	Merge* m = alloc::new(heap(), Merge, { out, (int)inputs.len });
-	foreach (in : inputs) coro::spawn_ptr(&forward, alloc::new(heap(), Pipe, { in, m }))!!;
+	foreach (in : inputs) coro::spawn(&forward, in, m)!!;
 }
 
-fn void forward(void* arg)
+fn void forward(Msgs* from, Merge* m)
 {
-	Pipe* p = arg;
-	defer alloc::free(heap(), p);
-	while (try msg = p.from.recv()) p.m.out.send(msg);
-	if (atomic::fetch_sub(&p.m.open, 1) > 1) return;
-	p.m.out.close();
-	alloc::free(heap(), p.m);
+	while (try msg = from.recv()) m.out.send(msg);
+	if (atomic::fetch_sub(&m.open, 1) > 1) return;
+	m.out.close();
+	alloc::free(heap(), m);
 }
 
-fn void print_all(void* arg)
+fn void print_all(Msgs* merged)
 {
-	Msgs* merged = arg;
 	while (try msg = merged.recv()) io::printfn("%s %d", msg.from, msg.n);
 	io::printn("all inputs closed");
 }
@@ -92,10 +70,10 @@ fn void main()
 		merged.free();
 	}
 
-	talk(&talkers[0], "Ann", 10);
-	talk(&talkers[1], "Bob", 25);
-	talk(&talkers[2], "Cy", 40);
+	coro::spawn(&talker, &talkers[0], "Ann", 10)!!;
+	coro::spawn(&talker, &talkers[1], "Bob", 25)!!;
+	coro::spawn(&talker, &talkers[2], "Cy", 40)!!;
 	fan_in(&merged, { &talkers[0], &talkers[1], &talkers[2] });
-	coro::spawn_ptr(&print_all, &merged)!!;
+	coro::spawn(&print_all, &merged)!!;
 	coro::run()!!;
 }

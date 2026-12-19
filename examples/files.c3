@@ -8,14 +8,12 @@ import std::io, std::io::file, std::thread, coro;
 
 const String PATH = "files_example.txt";
 
-bool done;
-
 struct Load
 {
 	usz size;
 }
 
-// Runs on a pool thread: a plain thread, so no channels or yield in here.
+// Runs on a pool thread: a plain thread, so no channels or yield in here. blocking() takes a void* arg.
 fn void load(void* arg)
 {
 	Load* l = arg;
@@ -26,17 +24,17 @@ fn void load(void* arg)
 	l.size = data.len;
 }
 
-fn void loader(void* arg)
+fn void loader(bool* done)
 {
 	Load l;
 	coro::blocking(&load, &l);
-	done = true;
+	*done = true;
 	io::printfn("\nloaded %d bytes", l.size);
 }
 
-fn void ticker(void* arg)
+fn void ticker(bool* done)
 {
-	while (!done)
+	while (!*done)
 	{
 		io::print("tick ");
 		coro::sleep_ms(10);
@@ -45,8 +43,9 @@ fn void ticker(void* arg)
 
 fn void main()
 {
-	coro::spawn_ptr(&loader, null)!!;
-	coro::spawn_ptr(&ticker, null)!!;
+	bool done;
+	coro::spawn(&loader, &done)!!;
+	coro::spawn(&ticker, &done)!!;
 	coro::run(1)!!;
 	(void)file::delete(PATH);
 }

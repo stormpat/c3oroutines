@@ -8,40 +8,43 @@ import std::io, coro;
 
 const int TELLERS = 100;
 
-coro::Lock lock;
-coro::WaitGroup tellers;
-int[4] accounts = { 100, 100, 100, 100 };
-
-fn void teller(void* arg)
+struct Bank
 {
-	int id = (int)(iptr)arg;
-	defer tellers.done();
-	lock.lock();
-	defer lock.unlock();
-	int from = id % 4;
-	int to = (id + 1) % 4;
-	int amount = accounts[from] / 2;
-	accounts[from] -= amount;
-	coro::sleep_ms(1); // the task parks with the lock held; other tellers park in lock()
-	accounts[to] += amount;
+	coro::Lock lock;
+	coro::WaitGroup tellers;
+	int[4] accounts;
 }
 
-fn void auditor(void* arg)
+fn void teller(Bank* bank, int id)
 {
-	tellers.wait();
+	defer bank.tellers.done();
+	bank.lock.lock();
+	defer bank.lock.unlock();
+	int from = id % 4;
+	int to = (id + 1) % 4;
+	int amount = bank.accounts[from] / 2;
+	bank.accounts[from] -= amount;
+	coro::sleep_ms(1); // the task parks with the lock held; other tellers park in lock()
+	bank.accounts[to] += amount;
+}
+
+fn void auditor(Bank* bank)
+{
+	bank.tellers.wait();
 	int total;
-	foreach (a : accounts) total += a;
-	io::printfn("accounts %s, total %d (always 400)", accounts, total);
+	foreach (a : bank.accounts) total += a;
+	io::printfn("accounts %s, total %d (always 400)", bank.accounts, total);
 }
 
 fn void main()
 {
-	lock.init()!!;
-	defer lock.destroy();
-	tellers.init()!!;
-	defer tellers.destroy();
-	tellers.add(TELLERS); // before spawning, so wait() can't see a count of 0 too early
-	coro::spawn_ptr(&auditor, null)!!;
-	for (int i = 0; i < TELLERS; i++) coro::spawn_ptr(&teller, (void*)(iptr)i)!!;
+	Bank bank = { .accounts = { 100, 100, 100, 100 } };
+	bank.lock.init()!!;
+	defer bank.lock.destroy();
+	bank.tellers.init()!!;
+	defer bank.tellers.destroy();
+	bank.tellers.add(TELLERS); // before spawning, so wait() can't see a count of 0 too early
+	coro::spawn(&auditor, &bank)!!;
+	for (int i = 0; i < TELLERS; i++) coro::spawn(&teller, &bank, i)!!;
 	coro::run()!!;
 }

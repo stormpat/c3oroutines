@@ -8,14 +8,9 @@ import std::io, std::net::tcp, coro;
 
 const int CLIENTS = 3;
 
-TcpServerSocket server;
-TcpSocket[CLIENTS] conns; // globals, not mem: a task may end on another thread than the one that started it
-int port;
-
-// Answers one line in upper case.
-fn void handle(void* arg)
+// Answers one line in upper case. spawn() copied conn, so the accepting loop can move on.
+fn void handle(TcpSocket conn)
 {
-	TcpSocket* conn = arg;
 	defer coro::close(conn.sock)!!;
 	char[64] buf;
 	sz n = coro::read(conn.sock, &buf)!!;
@@ -23,19 +18,14 @@ fn void handle(void* arg)
 	coro::write(conn.sock, buf[:n])!!;
 }
 
-fn void serve(void* arg)
+fn void serve(TcpServerSocket server)
 {
 	defer coro::close(server.sock)!!;
-	for (int i = 0; i < CLIENTS; i++)
-	{
-		conns[i] = coro::accept(&server)!!;
-		coro::spawn_ptr(&handle, &conns[i])!!;
-	}
+	for (int i = 0; i < CLIENTS; i++) coro::spawn(&handle, coro::accept(&server)!!)!!;
 }
 
-fn void client(void* arg)
+fn void client(ushort port, int id)
 {
-	int id = (int)(iptr)arg;
 	TcpSocket sock = coro::connect("127.0.0.1", port)!!;
 	defer coro::close(sock.sock)!!;
 	char[64] buf;
@@ -52,9 +42,9 @@ fn void client(void* arg)
 
 fn void main()
 {
-	server = coro::listen("127.0.0.1", 0)!!;
-	port = server.local_port()!!;
-	coro::spawn_ptr(&serve, null)!!;
-	for (int i = 0; i < CLIENTS; i++) coro::spawn_ptr(&client, (void*)(iptr)i)!!;
+	TcpServerSocket server = coro::listen("127.0.0.1", 0)!!;
+	ushort port = server.local_port()!!;
+	coro::spawn(&serve, server)!!;
+	for (int i = 0; i < CLIENTS; i++) coro::spawn(&client, port, i)!!;
 	coro::run()!!;
 }
