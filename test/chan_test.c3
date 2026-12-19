@@ -22,9 +22,9 @@ fn void run_pair(sz capacity, bool consumer_first)
 	ch.init(capacity)!!;
 	defer ch.free();
 	sum = 0;
-	if (consumer_first) coro::spawn(&consumer, null)!!;
-	coro::spawn(&producer, null)!!;
-	if (!consumer_first) coro::spawn(&consumer, null)!!;
+	if (consumer_first) coro::spawn_ptr(&consumer, null)!!;
+	coro::spawn_ptr(&producer, null)!!;
+	if (!consumer_first) coro::spawn_ptr(&consumer, null)!!;
 	coro::run()!!;
 	assert(sum == 15);
 }
@@ -60,8 +60,8 @@ fn void test_close_wakes_receiver() @test
 	ch.init()!!;
 	defer ch.free();
 	sum = 0;
-	coro::spawn(&waiter, null)!!;
-	coro::spawn(&closer, null)!!;
+	coro::spawn_ptr(&waiter, null)!!;
+	coro::spawn_ptr(&closer, null)!!;
 	coro::run()!!;
 	assert(sum == -1);
 }
@@ -70,7 +70,7 @@ fn void test_deadlock_detected() @test
 {
 	ch.init()!!;
 	defer ch.free();
-	coro::spawn(&consumer, null)!!;
+	coro::spawn_ptr(&consumer, null)!!;
 	assert(@catch(coro::run()) == coro::DEADLOCK);
 	assert(coro::parked[coro::Wait.CHAN_RECV.ordinal] == 1);
 	ch.close(); // wakes the parked consumer, which then finishes

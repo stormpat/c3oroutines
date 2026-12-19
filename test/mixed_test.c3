@@ -13,7 +13,7 @@ fn void nap(void* arg) => thread::sleep_ms(30);
 fn long naps_ms(int tasks, int workers)
 {
 	Clock start = clock::now();
-	for (int i = 0; i < tasks; i++) coro::spawn(&nap, null)!!;
+	for (int i = 0; i < tasks; i++) coro::spawn_ptr(&nap, null)!!;
 	coro::run(workers)!!;
 	return start.mark().to_ms();
 }
@@ -42,8 +42,8 @@ fn void test_sleeping_sender_is_not_a_deadlock() @test
 	{
 		late.init()!!;
 		got = 0;
-		coro::spawn(&early_receiver, null)!!;
-		coro::spawn(&late_sender, null)!!;
+		coro::spawn_ptr(&early_receiver, null)!!;
+		coro::spawn_ptr(&late_sender, null)!!;
 		coro::run(workers)!!;
 		late.free();
 		assert(got == 42);
@@ -87,8 +87,8 @@ fn void test_file_io_mixed_with_cpu() @test
 	for (int i = 0; i < FILE_TASKS; i++)
 	{
 		file_jobs[i].id = i;
-		coro::spawn(&file_task, &file_jobs[i])!!;
-		coro::spawn(&nap, null)!!;
+		coro::spawn_ptr(&file_task, &file_jobs[i])!!;
+		coro::spawn_ptr(&nap, null)!!;
 	}
 	coro::run()!!;
 	long total;
@@ -140,8 +140,8 @@ fn void test_pipe_between_tasks() @test
 {
 	assert(posix::pipe(&fds) == 0);
 	pipe_sum = 0;
-	coro::spawn(&pipe_reader, null)!!;
-	coro::spawn(&pipe_writer, null)!!;
+	coro::spawn_ptr(&pipe_reader, null)!!;
+	coro::spawn_ptr(&pipe_writer, null)!!;
 	coro::run(2)!!;
 	assert(pipe_sum == (long)CHUNK_SIZE * CHUNKS * (CHUNKS - 1) / 2);
 }
@@ -199,10 +199,10 @@ fn void test_pipeline_cpu_io_mix() @test
 		producers_done.init()!!;
 		middle_done.init()!!;
 		pipeline_sum = 0;
-		coro::spawn(&sum_stage, null)!!;
-		for (int i = 0; i < MIDDLE; i++) coro::spawn(&io_stage, null)!!;
-		for (int i = 0; i < PRODUCERS; i++) coro::spawn(&cpu_stage, null)!!;
-		coro::spawn(&close_after, null)!!;
+		coro::spawn_ptr(&sum_stage, null)!!;
+		for (int i = 0; i < MIDDLE; i++) coro::spawn_ptr(&io_stage, null)!!;
+		for (int i = 0; i < PRODUCERS; i++) coro::spawn_ptr(&cpu_stage, null)!!;
+		coro::spawn_ptr(&close_after, null)!!;
 		coro::run()!!;
 		raw.free();
 		cooked.free();

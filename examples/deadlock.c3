@@ -17,7 +17,7 @@ fn void main()
 {
 	never.init()!!;
 	defer never.free();
-	coro::spawn(&waiter, null)!!;
+	coro::spawn_ptr(&waiter, null)!!;
 	if (catch err = coro::run()) io::printfn("run() returned %s", err);
 	never.close();
 	coro::run()!!;

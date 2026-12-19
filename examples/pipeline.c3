@@ -38,8 +38,8 @@ fn void main()
 	defer numbers.free();
 	squares.init(4)!!; // buffered: send waits only when 4 values are queued
 	defer squares.free();
-	coro::spawn(&generate, null)!!;
-	coro::spawn(&square, null)!!;
-	coro::spawn(&print, null)!!;
+	coro::spawn_ptr(&generate, null)!!;
+	coro::spawn_ptr(&square, null)!!;
+	coro::spawn_ptr(&print, null)!!;
 	coro::run()!!;
 }

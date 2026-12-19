@@ -55,8 +55,8 @@ fn void test_waits_on_both() @test
 {
 	init(0);
 	defer free();
-	coro::spawn(&select_two, null)!!;
-	coro::spawn(&send_b_then_a, null)!!;
+	coro::spawn_ptr(&select_two, null)!!;
+	coro::spawn_ptr(&send_b_then_a, null)!!;
 	coro::run()!!;
 	assert(which == 1);
 	assert(got == 11);
@@ -78,8 +78,8 @@ fn void test_send_case_waits() @test
 {
 	init(0);
 	defer free();
-	coro::spawn(&select_send, null)!!;
-	coro::spawn(&recv_b, null)!!;
+	coro::spawn_ptr(&select_send, null)!!;
+	coro::spawn_ptr(&recv_b, null)!!;
 	coro::run()!!;
 	assert(which == 1);
 	assert(got == 7);
@@ -97,7 +97,7 @@ fn void test_times_out() @test
 {
 	init(0);
 	defer free();
-	coro::spawn(&wait_both, null)!!;
+	coro::spawn_ptr(&wait_both, null)!!;
 	coro::run()!!;
 	assert(timed == coro::TIMEOUT);
 	assert(@atomic_load(coro::timer_count) == 0);
@@ -121,8 +121,8 @@ fn void test_close_completes_recv_case() @test
 {
 	init(0);
 	defer free();
-	coro::spawn(&select_closed, null)!!;
-	coro::spawn(&close_a, null)!!;
+	coro::spawn_ptr(&select_closed, null)!!;
+	coro::spawn_ptr(&close_a, null)!!;
 	coro::run()!!;
 	assert(which == 0);
 	assert(got == 0); // zero value, ok false
@@ -187,9 +187,9 @@ fn void test_selects_race_sends() @test
 	total = 0;
 	timeouts = 0;
 	done_senders = 0;
-	for (int i = 0; i < 8; i++) coro::spawn(&race_recv, null)!!;
-	coro::spawn(&race_send, &a)!!;
-	coro::spawn(&race_send, &b)!!;
+	for (int i = 0; i < 8; i++) coro::spawn_ptr(&race_recv, null)!!;
+	coro::spawn_ptr(&race_send, &a)!!;
+	coro::spawn_ptr(&race_send, &b)!!;
 	coro::run(4)!!;
 	assert(total == (long)SENDS * (SENDS + 1));
 	assert(timeouts > 0);
@@ -223,7 +223,7 @@ fn void test_opposite_selects_pair_up() @test
 	init(0);
 	defer free();
 	swaps = 0;
-	for (int i = 0; i < 4; i++) coro::spawn(&swapper, i % 2 ? (void*)1 : null)!!;
+	for (int i = 0; i < 4; i++) coro::spawn_ptr(&swapper, i % 2 ? (void*)1 : null)!!;
 	coro::run(4)!!;
 	assert(swaps == 8000);
 }

@@ -19,7 +19,7 @@ static _Thread_local void* alt;
 
 static void on_fault(int sig, siginfo_t* info, void* ctx) {
 	if (coro_in_guard(info->si_addr)) {
-		static const char msg[] = "coro: task stack overflow; give spawn() a bigger stack_size\n";
+		static const char msg[] = "coro: task stack overflow; give spawn_ptr() a bigger stack_size\n";
 		(void)!write(2, msg, sizeof msg - 1);
 	}
 	struct sigaction* old = sig == SIGBUS ? &old_bus : &old_segv;

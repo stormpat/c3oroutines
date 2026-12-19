@@ -40,7 +40,7 @@ fn void test_recv_times_out() @test
 	ch.init()!!;
 	defer ch.free();
 	got = { };
-	coro::spawn(&recv_one, (void*)(iptr)20)!!;
+	coro::spawn_ptr(&recv_one, (void*)(iptr)20)!!;
 	coro::run()!!;
 	assert(got == coro::TIMEOUT);
 	assert(waited_ms >= 20);
@@ -52,8 +52,8 @@ fn void test_value_beats_timeout() @test
 	defer ch.free();
 	got = { };
 	Clock start = clock::now();
-	coro::spawn(&recv_one, (void*)(iptr)10_000)!!;
-	coro::spawn(&send_later, null)!!;
+	coro::spawn_ptr(&recv_one, (void*)(iptr)10_000)!!;
+	coro::spawn_ptr(&send_later, null)!!;
 	coro::run()!!;
 	// The cancelled 10 s timer must not keep run() polling.
 	assert(since_ms(start) < 2000);
@@ -68,8 +68,8 @@ fn void test_close_beats_timeout() @test
 	defer ch.free();
 	got = { };
 	Clock start = clock::now();
-	coro::spawn(&recv_one, (void*)(iptr)10_000)!!;
-	coro::spawn(&close_later, null)!!;
+	coro::spawn_ptr(&recv_one, (void*)(iptr)10_000)!!;
+	coro::spawn_ptr(&close_later, null)!!;
 	coro::run()!!;
 	assert(got == coro::CHANNEL_CLOSED);
 	assert(since_ms(start) < 2000);
@@ -93,8 +93,8 @@ fn void test_send_after_timeout() @test
 	ch.init()!!;
 	defer ch.free();
 	value = 0;
-	coro::spawn(&late_receiver, null)!!;
-	coro::spawn(&late_sender, null)!!;
+	coro::spawn_ptr(&late_receiver, null)!!;
+	coro::spawn_ptr(&late_sender, null)!!;
 	coro::run()!!;
 	assert(value == 7);
 }
@@ -145,8 +145,8 @@ fn void test_timeouts_race_sends() @test
 	defer ch.free();
 	total = 0;
 	timeouts = 0;
-	for (int i = 0; i < 8; i++) coro::spawn(&race_recv, null)!!;
-	coro::spawn(&race_send, null)!!;
+	for (int i = 0; i < 8; i++) coro::spawn_ptr(&race_recv, null)!!;
+	coro::spawn_ptr(&race_send, null)!!;
 	coro::run(4)!!;
 	assert(total == (long)SENDS * (SENDS + 1) / 2);
 	assert(timeouts > 0);

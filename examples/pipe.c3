@@ -36,7 +36,7 @@ fn void main()
 	if (posix::pipe(&fds)) abort("pipe failed");
 	coro::nonblock(fds[0])!!;
 	coro::nonblock(fds[1])!!;
-	coro::spawn(&reader, null)!!;
-	coro::spawn(&writer, null)!!;
+	coro::spawn_ptr(&reader, null)!!;
+	coro::spawn_ptr(&writer, null)!!;
 	coro::run(1)!!; // one worker: the reader parks instead of holding it
 }

@@ -41,7 +41,7 @@ fn void main()
 	tellers.init()!!;
 	defer tellers.destroy();
 	tellers.add(TELLERS); // before spawning, so wait() can't see a count of 0 too early
-	coro::spawn(&auditor, null)!!;
-	for (int i = 0; i < TELLERS; i++) coro::spawn(&teller, (void*)(iptr)i)!!;
+	coro::spawn_ptr(&auditor, null)!!;
+	for (int i = 0; i < TELLERS; i++) coro::spawn_ptr(&teller, (void*)(iptr)i)!!;
 	coro::run()!!;
 }

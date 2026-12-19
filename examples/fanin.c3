@@ -28,7 +28,7 @@ struct Talker
 // Like Go's `go talk(out, name)`: sends three messages, one every ms, then closes out.
 fn void talk(Msgs* out, String name, long ms)
 {
-	coro::spawn(&run_talker, alloc::new(heap(), Talker, { out, name, ms }))!!;
+	coro::spawn_ptr(&run_talker, alloc::new(heap(), Talker, { out, name, ms }))!!;
 }
 
 fn void run_talker(void* arg)
@@ -59,7 +59,7 @@ struct Pipe
 fn void fan_in(Msgs* out, Msgs*[] inputs)
 {
 	Merge* m = alloc::new(heap(), Merge, { out, (int)inputs.len });
-	foreach (in : inputs) coro::spawn(&forward, alloc::new(heap(), Pipe, { in, m }))!!;
+	foreach (in : inputs) coro::spawn_ptr(&forward, alloc::new(heap(), Pipe, { in, m }))!!;
 }
 
 fn void forward(void* arg)
@@ -96,6 +96,6 @@ fn void main()
 	talk(&talkers[1], "Bob", 25);
 	talk(&talkers[2], "Cy", 40);
 	fan_in(&merged, { &talkers[0], &talkers[1], &talkers[2] });
-	coro::spawn(&print_all, &merged)!!;
+	coro::spawn_ptr(&print_all, &merged)!!;
 	coro::run()!!;
 }

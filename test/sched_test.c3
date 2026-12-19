@@ -27,9 +27,9 @@ fn void test_round_robin() @test
 	Job a = { 1, 3 };
 	Job b = { 2, 1 };
 	Job c = { 3, 2 };
-	coro::spawn(&job, &a)!!;
-	coro::spawn(&job, &b)!!;
-	coro::spawn(&job, &c)!!;
+	coro::spawn_ptr(&job, &a)!!;
+	coro::spawn_ptr(&job, &b)!!;
+	coro::spawn_ptr(&job, &c)!!;
 	coro::run(1)!!; // one worker: the trace order is deterministic
 	assert(trace[:trace_len] == (int[]) { 1, 2, 3, 1, 3, 1 });
 	assert(coro::current() == null);
@@ -40,7 +40,7 @@ Job child = { 9, 2 };
 fn void parent(void* arg)
 {
 	trace[trace_len++] = 8;
-	coro::spawn(&job, &child)!!;
+	coro::spawn_ptr(&job, &child)!!;
 	coro::yield();
 	trace[trace_len++] = 8;
 }
@@ -48,7 +48,7 @@ fn void parent(void* arg)
 fn void test_spawn_from_task() @test
 {
 	trace_len = 0;
-	coro::spawn(&parent, null)!!;
+	coro::spawn_ptr(&parent, null)!!;
 	coro::run(1)!!; // one worker: the trace order is deterministic
 	assert(trace[:trace_len] == (int[]) { 8, 9, 8, 9 });
 }
@@ -72,7 +72,7 @@ fn void hold_worker(void* arg)
 
 fn void spawn_holders(void* arg)
 {
-	for (int i = 0; i < 4; i++) coro::spawn(&hold_worker, null)!!;
+	for (int i = 0; i < 4; i++) coro::spawn_ptr(&hold_worker, null)!!;
 }
 
 // Spawned inside a task, all four land on one worker's queue; the others must steal them to overlap.
@@ -80,7 +80,7 @@ fn void spawn_holders(void* arg)
 fn void test_idle_workers_steal() @test
 {
 	peak_holding = 0;
-	coro::spawn(&spawn_holders, null)!!;
+	coro::spawn_ptr(&spawn_holders, null)!!;
 	coro::run(4)!!;
 	assert(peak_holding >= 2, "holders never overlapped"); // 1 without stealing
 }
@@ -116,9 +116,9 @@ fn void test_next_slot_does_not_starve_queue() @test
 	ping.init()!!;
 	pong.init()!!;
 	bystander_done = false;
-	coro::spawn(&ping_until_bystander, null)!!;
-	coro::spawn(&pong_back, null)!!;
-	coro::spawn(&bystander, null)!!;
+	coro::spawn_ptr(&ping_until_bystander, null)!!;
+	coro::spawn_ptr(&pong_back, null)!!;
+	coro::spawn_ptr(&bystander, null)!!;
 	coro::run(1)!!;
 	ping.free();
 	pong.free();
@@ -128,8 +128,8 @@ fn void test_next_slot_does_not_starve_queue() @test
 // A stack size of 0 or less fails instead of crashing the task later.
 fn void test_bad_stack_size() @test
 {
-	assert(@catch(coro::spawn(&noop_task, null, 0)));
-	assert(@catch(coro::spawn(&noop_task, null, -1)));
+	assert(@catch(coro::spawn_ptr(&noop_task, null, 0)));
+	assert(@catch(coro::spawn_ptr(&noop_task, null, -1)));
 }
 
 fn void noop_task(void* arg)
@@ -159,7 +159,7 @@ fn void raw_host(void* arg)
 fn void test_raw_coro_inside_task_sleeps() @test
 {
 	raw_naps = 0;
-	coro::spawn(&raw_host, null)!!;
+	coro::spawn_ptr(&raw_host, null)!!;
 	coro::run(1)!!;
 	assert(raw_naps == 2);
 }

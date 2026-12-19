@@ -22,7 +22,7 @@ fn void test_lock_across_yield() @test
 	mu.init()!!;
 	defer mu.destroy();
 	counter = 0;
-	for (int i = 0; i < 20; i++) coro::spawn(&add_slowly, null)!!;
+	for (int i = 0; i < 20; i++) coro::spawn_ptr(&add_slowly, null)!!;
 	coro::run(4)!!;
 	assert(counter == 2000, "counter %d", counter);
 }
@@ -47,7 +47,7 @@ fn void test_lock_relock_is_deadlock() @test
 {
 	mu.init()!!;
 	defer mu.destroy();
-	coro::spawn(&lock_twice, null)!!;
+	coro::spawn_ptr(&lock_twice, null)!!;
 	assert(@catch(coro::run(2)) == coro::DEADLOCK);
 	assert(coro::parked[coro::Wait.LOCK.ordinal] == 1);
 	// Leave the parked task runnable, so it finishes and later tests start clean.
@@ -83,10 +83,10 @@ fn void test_wait_group() @test
 	defer wg.destroy();
 	finished = 0;
 	seen = -1;
-	coro::spawn(&wait_all, null)!!;
-	coro::spawn(&wait_all, null)!!;
+	coro::spawn_ptr(&wait_all, null)!!;
+	coro::spawn_ptr(&wait_all, null)!!;
 	wg.add(10);
-	for (int i = 0; i < 10; i++) coro::spawn(&nap_then_done, null)!!;
+	for (int i = 0; i < 10; i++) coro::spawn_ptr(&nap_then_done, null)!!;
 	coro::run(4)!!;
 	assert(seen == 10, "waiter saw %d", seen);
 }

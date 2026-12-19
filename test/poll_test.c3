@@ -8,7 +8,7 @@ fn void nap(void* arg) => coro::sleep_ms(30);
 fn void test_sleepers_share_one_worker() @test
 {
 	Clock start = clock::now();
-	for (int i = 0; i < 1000; i++) coro::spawn(&nap, null)!!;
+	for (int i = 0; i < 1000; i++) coro::spawn_ptr(&nap, null)!!;
 	coro::run(1)!!;
 	long ms = start.mark().to_ms();
 	assert(ms >= 30);
@@ -28,7 +28,7 @@ fn void sleep_then_log(void* arg)
 fn void test_timers_fire_in_order() @test
 {
 	order_len = 0;
-	foreach (ms : (int[]) { 30, 10, 20 }) coro::spawn(&sleep_then_log, (void*)(iptr)ms)!!;
+	foreach (ms : (int[]) { 30, 10, 20 }) coro::spawn_ptr(&sleep_then_log, (void*)(iptr)ms)!!;
 	coro::run(1)!!;
 	assert(order == (int[3]) { 10, 20, 30 });
 }
@@ -59,8 +59,8 @@ fn void test_timer_fires_while_queue_busy() @test
 	foreach (workers : (int[]) { 1, 4 })
 	{
 		woke = false;
-		coro::spawn(&spinner, null)!!;
-		coro::spawn(&sleeper, null)!!;
+		coro::spawn_ptr(&spinner, null)!!;
+		coro::spawn_ptr(&sleeper, null)!!;
 		coro::run(workers)!!;
 		assert(woke);
 	}
@@ -83,8 +83,8 @@ fn void test_sleeping_sender_is_not_a_deadlock() @test
 	{
 		late.init()!!;
 		got = 0;
-		coro::spawn(&early_receiver, null)!!;
-		coro::spawn(&late_sender, null)!!;
+		coro::spawn_ptr(&early_receiver, null)!!;
+		coro::spawn_ptr(&late_sender, null)!!;
 		coro::run(workers)!!;
 		late.free();
 		assert(got == 42);
@@ -131,8 +131,8 @@ fn void test_pipe_on_one_worker() @test
 		coro::nonblock(fds[0])!!;
 		coro::nonblock(fds[1])!!;
 		pipe_sum = 0;
-		coro::spawn(&pipe_reader, null)!!;
-		coro::spawn(&pipe_writer, null)!!;
+		coro::spawn_ptr(&pipe_reader, null)!!;
+		coro::spawn_ptr(&pipe_writer, null)!!;
 		coro::run(workers)!!;
 		long expected;
 		for (int i = 0; i < CHUNKS; i++) expected += (long)CHUNK_SIZE * (char)i;
@@ -180,8 +180,8 @@ fn void test_many_pipes_mixed() @test
 			assert(posix::pipe(&pair_fds[i]) == 0);
 			coro::nonblock(pair_fds[i][0])!!;
 			coro::nonblock(pair_fds[i][1])!!;
-			coro::spawn(&pair_reader, (void*)(iptr)i)!!;
-			coro::spawn(&pair_writer, (void*)(iptr)i)!!;
+			coro::spawn_ptr(&pair_reader, (void*)(iptr)i)!!;
+			coro::spawn_ptr(&pair_writer, (void*)(iptr)i)!!;
 			expected += fib(10 + (long)i % 10);
 		}
 		coro::run(workers)!!;
@@ -223,8 +223,8 @@ fn void test_fd_made_nonblocking_elsewhere() @test
 	}
 	assert(libc::fcntl(raw_fds[0], F_SETFL, libc::fcntl(raw_fds[0], libc::F_GETFL) | O_NONBLOCK) == 0);
 	raw_got = 0;
-	coro::spawn(&raw_reader, null)!!;
-	coro::spawn(&raw_writer, null)!!;
+	coro::spawn_ptr(&raw_reader, null)!!;
+	coro::spawn_ptr(&raw_writer, null)!!;
 	coro::run(1)!!;
 	assert(raw_got == 'x');
 }
@@ -245,8 +245,8 @@ fn void early_sleeper(void* arg)
 fn void test_earlier_timer_wakes_poller() @test
 {
 	early_start = clock::now();
-	coro::spawn(&late_sleeper, null)!!;
-	coro::spawn(&early_sleeper, null)!!;
+	coro::spawn_ptr(&late_sleeper, null)!!;
+	coro::spawn_ptr(&early_sleeper, null)!!;
 	coro::run(2)!!;
 	assert(early_ms >= 30);
 	assert(early_ms < 150, "the 10 ms timer fired after %d ms", early_ms);
@@ -275,8 +275,8 @@ fn void test_close_wakes_poller() @test
 	defer coro::close(closed_fds[1])!!;
 	coro::nonblock(closed_fds[0])!!;
 	closed_read_failed = false;
-	coro::spawn(&closed_reader, null)!!;
-	coro::spawn(&closer, null)!!;
+	coro::spawn_ptr(&closed_reader, null)!!;
+	coro::spawn_ptr(&closer, null)!!;
 	coro::run(4)!!;
 	assert(closed_read_failed);
 }
@@ -298,7 +298,7 @@ fn void test_write_to_closed_pipe_fails() @test
 	coro::nonblock(broken_fds[1])!!;
 	libc::close(broken_fds[0]);
 	broken_write_failed = false;
-	coro::spawn(&broken_writer, null)!!;
+	coro::spawn_ptr(&broken_writer, null)!!;
 	coro::run(1)!!;
 	assert(broken_write_failed);
 }
@@ -351,9 +351,9 @@ fn void test_second_fd_waiter_is_busy() @test
 	coro::nonblock(busy_fds[1])!!;
 	busy_got = 0;
 	busy_failed = 0;
-	coro::spawn(&busy_reader, null)!!;
-	coro::spawn(&busy_reader, null)!!;
-	coro::spawn(&busy_writer, null)!!;
+	coro::spawn_ptr(&busy_reader, null)!!;
+	coro::spawn_ptr(&busy_reader, null)!!;
+	coro::spawn_ptr(&busy_writer, null)!!;
 	coro::run(1)!!;
 	assert(busy_got == 1 && busy_failed == 1);
 }
@@ -388,8 +388,8 @@ fn void test_nonblock_again_keeps_waiter() @test
 	coro::nonblock(renb_fds[0])!!;
 	coro::nonblock(renb_fds[1])!!;
 	renb_got = 0;
-	coro::spawn(&renb_reader, null)!!;
-	coro::spawn(&renb_writer, null)!!;
+	coro::spawn_ptr(&renb_reader, null)!!;
+	coro::spawn_ptr(&renb_writer, null)!!;
 	coro::run(1)!!;
 	assert(renb_got == 'y');
 }
@@ -421,7 +421,7 @@ fn void burn_spawner(void* arg)
 {
 	for (int i = 0; i < 20_000; i++) coro::yield(); // the other worker settles in kevent
 	burns_start = clock::now();
-	for (int i = 0; i < 4; i++) coro::spawn(&burn, null)!!;
+	for (int i = 0; i < 4; i++) coro::spawn_ptr(&burn, null)!!;
 }
 
 fn void test_poller_takes_cpu_work() @test
@@ -430,8 +430,8 @@ fn void test_poller_takes_cpu_work() @test
 	defer coro::close(busy_poll_fds[1])!!;
 	coro::nonblock(busy_poll_fds[0])!!;
 	burns_done = 0;
-	coro::spawn(&pending_reader, null)!!;
-	coro::spawn(&burn_spawner, null)!!;
+	coro::spawn_ptr(&pending_reader, null)!!;
+	coro::spawn_ptr(&burn_spawner, null)!!;
 	coro::run(2)!!;
 	// 4 x 60 ms on 2 workers: ~120 ms in parallel, 240 ms if the poller never helps.
 	assert(burns_ms < 200, "4 burns took %d ms", burns_ms);

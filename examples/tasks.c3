@@ -22,14 +22,14 @@ fn void count(void* arg)
 // A task may spawn more tasks; this one asks for a bigger stack than the 64 KB default.
 fn void spawner(void* arg)
 {
-	coro::spawn(&count, &names[2], 256 * 1024)!!;
+	coro::spawn_ptr(&count, &names[2], 256 * 1024)!!;
 }
 
 fn void main()
 {
-	coro::spawn(&count, &names[0])!!;
-	coro::spawn(&count, &names[1])!!;
-	coro::spawn(&spawner, null)!!;
+	coro::spawn_ptr(&count, &names[0])!!;
+	coro::spawn_ptr(&count, &names[1])!!;
+	coro::spawn_ptr(&spawner, null)!!;
 	coro::run(1)!!; // 0, the default, is one worker per CPU
 	io::printn();
 }

@@ -29,7 +29,7 @@ fn void serve(void* arg)
 	for (int i = 0; i < CLIENTS; i++)
 	{
 		conns[i] = coro::accept(&server)!!;
-		coro::spawn(&handle, &conns[i])!!;
+		coro::spawn_ptr(&handle, &conns[i])!!;
 	}
 }
 
@@ -54,7 +54,7 @@ fn void main()
 {
 	server = coro::listen("127.0.0.1", 0)!!;
 	port = server.local_port()!!;
-	coro::spawn(&serve, null)!!;
-	for (int i = 0; i < CLIENTS; i++) coro::spawn(&client, (void*)(iptr)i)!!;
+	coro::spawn_ptr(&serve, null)!!;
+	for (int i = 0; i < CLIENTS; i++) coro::spawn_ptr(&client, (void*)(iptr)i)!!;
 	coro::run()!!;
 }

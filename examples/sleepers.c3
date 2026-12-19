@@ -13,7 +13,7 @@ fn void nap(void* arg) => coro::sleep_ms(100);
 fn void main()
 {
 	Clock start = clock::now();
-	for (int i = 0; i < TASKS; i++) coro::spawn(&nap, null)!!;
+	for (int i = 0; i < TASKS; i++) coro::spawn_ptr(&nap, null)!!;
 	coro::run(2)!!;
 	io::printfn("%d tasks slept 100 ms each in %d ms", TASKS, start.mark().to_ms());
 }

@@ -45,8 +45,8 @@ fn void ticker(void* arg)
 
 fn void main()
 {
-	coro::spawn(&loader, null)!!;
-	coro::spawn(&ticker, null)!!;
+	coro::spawn_ptr(&loader, null)!!;
+	coro::spawn_ptr(&ticker, null)!!;
 	coro::run(1)!!;
 	(void)file::delete(PATH);
 }

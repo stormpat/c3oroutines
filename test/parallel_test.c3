@@ -37,9 +37,9 @@ fn void round(sz capacity)
 	finished.init()!!;
 	defer finished.free();
 	sums = { };
-	for (int i = 0; i < CONSUMERS; i++) coro::spawn(&consume, &sums[i])!!;
-	for (int i = 0; i < PRODUCERS; i++) coro::spawn(&produce, null)!!;
-	coro::spawn(&close_when_done, null)!!;
+	for (int i = 0; i < CONSUMERS; i++) coro::spawn_ptr(&consume, &sums[i])!!;
+	for (int i = 0; i < PRODUCERS; i++) coro::spawn_ptr(&produce, null)!!;
+	coro::spawn_ptr(&close_when_done, null)!!;
 	coro::run()!!;
 	long total;
 	foreach (s : sums) total += s;

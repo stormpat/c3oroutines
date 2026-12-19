@@ -41,12 +41,12 @@ fn void serve(void* arg)
 		}
 		TcpSocket* c = alloc::new(heap(), TcpSocket);
 		*c = conn;
-		coro::spawn(&handle, c)!!;
+		coro::spawn_ptr(&handle, c)!!;
 	}
 }
 
 fn void main()
 {
-	coro::spawn(&serve, null)!!;
+	coro::spawn_ptr(&serve, null)!!;
 	coro::run()!!;
 }

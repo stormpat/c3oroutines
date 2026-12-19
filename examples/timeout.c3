@@ -36,7 +36,7 @@ fn void main()
 {
 	beats.init()!!;
 	defer beats.free();
-	coro::spawn(&worker, null)!!;
-	coro::spawn(&watcher, null)!!;
+	coro::spawn_ptr(&worker, null)!!;
+	coro::spawn_ptr(&watcher, null)!!;
 	coro::run()!!;
 }

@@ -50,8 +50,8 @@ fn void main()
 	defer fast.free();
 	slow.init()!!;
 	defer slow.free();
-	coro::spawn(&fast_worker, null)!!;
-	coro::spawn(&slow_worker, null)!!;
-	coro::spawn(&collector, null)!!;
+	coro::spawn_ptr(&fast_worker, null)!!;
+	coro::spawn_ptr(&slow_worker, null)!!;
+	coro::spawn_ptr(&collector, null)!!;
 	coro::run()!!;
 }

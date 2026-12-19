@@ -31,7 +31,7 @@ fn void serve(void* arg)
 	for (int i = 0; i < CLIENTS; i++)
 	{
 		conns[i] = coro::accept(&server)!!;
-		coro::spawn(&echo_conn, &conns[i])!!;
+		coro::spawn_ptr(&echo_conn, &conns[i])!!;
 	}
 }
 
@@ -67,9 +67,9 @@ fn void test_echo_server() @test
 		port = server.local_port()!!;
 		finished.init()!!;
 		clients_ok = 0;
-		coro::spawn(&serve, null)!!;
-		for (int i = 0; i < CLIENTS; i++) coro::spawn(&client, (void*)(iptr)i)!!;
-		coro::spawn(&count_ok, null)!!;
+		coro::spawn_ptr(&serve, null)!!;
+		for (int i = 0; i < CLIENTS; i++) coro::spawn_ptr(&client, (void*)(iptr)i)!!;
+		coro::spawn_ptr(&count_ok, null)!!;
 		coro::run(workers)!!;
 		coro::close(server.sock)!!;
 		finished.free();

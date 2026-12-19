@@ -10,7 +10,7 @@ fn void offloaded_nap(void* arg) => coro::blocking(&std_sleep, null);
 fn void test_blocking_sleeps_overlap_on_one_worker() @test
 {
 	Clock start = clock::now();
-	for (int i = 0; i < 8; i++) coro::spawn(&offloaded_nap, null)!!;
+	for (int i = 0; i < 8; i++) coro::spawn_ptr(&offloaded_nap, null)!!;
 	coro::run(1)!!;
 	long ms = start.mark().to_ms();
 	assert(ms >= 30);
@@ -34,7 +34,7 @@ fn void test_offloaded_task_is_not_a_deadlock() @test
 	foreach (workers : (int[]) { 1, 4 })
 	{
 		Clock start = clock::now();
-		coro::spawn(&offloaded_nap, null)!!;
+		coro::spawn_ptr(&offloaded_nap, null)!!;
 		coro::run(workers)!!;
 		assert(start.mark().to_ms() >= 30);
 	}
@@ -64,8 +64,8 @@ fn void test_worker_stays_free_during_blocking_call() @test
 {
 	sleep_done = false;
 	spins = 0;
-	coro::spawn(&sleep_then_flag, null)!!;
-	coro::spawn(&spin_until_flag, null)!!;
+	coro::spawn_ptr(&sleep_then_flag, null)!!;
+	coro::spawn_ptr(&spin_until_flag, null)!!;
 	coro::run(1)!!;
 	assert(spins > 100, "spinner only ran %d times", spins);
 }
@@ -118,8 +118,8 @@ fn void test_blocking_pipe_read_on_one_worker() @test
 {
 	assert(posix::pipe(&fds) == 0);
 	pipe_sum = 0;
-	coro::spawn(&pipe_reader, null)!!;
-	coro::spawn(&pipe_writer, null)!!;
+	coro::spawn_ptr(&pipe_reader, null)!!;
+	coro::spawn_ptr(&pipe_writer, null)!!;
 	coro::run(1)!!;
 	assert(pipe_sum == (long)CHUNK_SIZE * CHUNKS * (CHUNKS - 1) / 2);
 }
@@ -168,7 +168,7 @@ fn void test_file_io_offloaded() @test
 		{
 			file_jobs[i] = { .id = i, .value = (long)i * 1_000_003 };
 			expected += file_jobs[i].value;
-			coro::spawn(&file_task, &file_jobs[i])!!;
+			coro::spawn_ptr(&file_task, &file_jobs[i])!!;
 		}
 		coro::run(workers)!!;
 		long total;

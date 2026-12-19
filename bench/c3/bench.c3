@@ -38,7 +38,7 @@ fn void waiter(void* arg) => (void)gate.recv();
 
 fn void park_all(void* arg)
 {
-	for (int i = 0; i < PARKED; i++) coro::spawn(&waiter, null)!!;
+	for (int i = 0; i < PARKED; i++) coro::spawn_ptr(&waiter, null)!!;
 	coro::sleep_ms(200); // every waiter runs and parks meanwhile
 	parked_rss = max_rss_bytes();
 	gate.close();
@@ -48,7 +48,7 @@ fn double mem_kb()
 {
 	gate.init()!!;
 	long before = max_rss_bytes();
-	coro::spawn(&park_all, null)!!;
+	coro::spawn_ptr(&park_all, null)!!;
 	coro::run()!!;
 	gate.free();
 	return (double)(parked_rss - before) / PARKED / 1024;
@@ -66,7 +66,7 @@ fn void spawner(void* arg)
 {
 	for (int i = 0; i < SPAWNS; i++)
 	{
-		coro::spawn(&noop, null)!!;
+		coro::spawn_ptr(&noop, null)!!;
 		if (i % 100 == 0) coro::yield();
 	}
 }
@@ -74,7 +74,7 @@ fn void spawner(void* arg)
 fn double spawn_ns()
 {
 	Clock start = clock::now();
-	coro::spawn(&spawner, null)!!;
+	coro::spawn_ptr(&spawner, null)!!;
 	coro::run()!!;
 	return (double)(long)start.mark() / SPAWNS;
 }
@@ -105,8 +105,8 @@ fn double ping_ns()
 	ping.init()!!;
 	pong.init()!!;
 	Clock start = clock::now();
-	coro::spawn(&ponger, null)!!;
-	coro::spawn(&pinger, null)!!;
+	coro::spawn_ptr(&ponger, null)!!;
+	coro::spawn_ptr(&pinger, null)!!;
 	coro::run()!!;
 	double ns = (double)(long)start.mark() / ROUNDS;
 	ping.free();
@@ -123,7 +123,7 @@ fn void sleeper(void* arg) => coro::sleep_ms(10);
 fn long sleep_ms()
 {
 	Clock start = clock::now();
-	for (int i = 0; i < SLEEPERS; i++) coro::spawn(&sleeper, null)!!;
+	for (int i = 0; i < SLEEPERS; i++) coro::spawn_ptr(&sleeper, null)!!;
 	coro::run()!!;
 	return start.mark().to_ms();
 }
@@ -142,7 +142,7 @@ fn void fib_task(void* arg)
 fn long fib_ns(int workers)
 {
 	Clock start = clock::now();
-	for (int i = 0; i < FIBS; i++) coro::spawn(&fib_task, &fibs[i])!!;
+	for (int i = 0; i < FIBS; i++) coro::spawn_ptr(&fib_task, &fibs[i])!!;
 	coro::run(workers)!!;
 	return (long)start.mark();
 }
@@ -175,7 +175,7 @@ fn void serve(void* arg)
 	for (int i = 0; i < CLIENTS; i++)
 	{
 		conns[i] = coro::accept(&server)!!;
-		coro::spawn(&echo_conn, &conns[i])!!;
+		coro::spawn_ptr(&echo_conn, &conns[i])!!;
 	}
 }
 
@@ -198,8 +198,8 @@ fn double echo_krps()
 	server = coro::listen("127.0.0.1", 0)!!;
 	port = server.local_port()!!;
 	Clock start = clock::now();
-	coro::spawn(&serve, null)!!;
-	for (int i = 0; i < CLIENTS; i++) coro::spawn(&client, null)!!;
+	coro::spawn_ptr(&serve, null)!!;
+	for (int i = 0; i < CLIENTS; i++) coro::spawn_ptr(&client, null)!!;
 	coro::run()!!;
 	double secs = (double)(long)start.mark() / 1e9;
 	coro::close(server.sock)!!;
