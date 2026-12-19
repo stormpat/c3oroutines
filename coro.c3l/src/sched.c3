@@ -8,7 +8,7 @@
 
  Never hold a std Mutex across anything that parks (sleep_ms, read, write, blocking, a channel op):
  the task may resume on another thread, and other tasks block their worker waiting for it.
- A Chan{int} with capacity 1 works as a task-aware mutex: send to lock, recv to unlock.
+ Use coro::Lock instead: it parks the task.
 *>
 module coro;
 import std::thread, std::os, std::atomic, std::collections::priorityqueue;
