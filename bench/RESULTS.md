@@ -10,7 +10,7 @@ Apple M1 Pro, Darwin, best of 3 runs, 2026-12-19.
 - **Spawn**: start and finish one task, 200k tasks spawned by a task that yields every 100. Lower is better.
 - **Ping-pong**: one round trip between two tasks over unbuffered channels, 500k rounds. Lower is better.
 - **Mem/task**: peak RSS growth per task, with 100k tasks parked on a channel. Lower is better.
-- **100k sleeps**: wall time for 100k tasks that each sleep 10 ms. Lower is better; 10 ms is the floor.
+- **100k sleeps**: wall time for 100k tasks that each sleep 10 ms. Lower is better; 10 ms is the floor. Mostly fresh stack memory: one page fault and one guard mprotect per task; with stacks reused from an earlier run, c3oroutines takes ~55 ms.
 - **CPU scale**: 32 x fib(30) on one worker divided by the same on all cores. Higher is better.
 - **TCP echo**: 32-byte round trips per second, 50 clients x 2000 over localhost. Higher is better.
 
