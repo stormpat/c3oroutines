@@ -129,3 +129,23 @@ fn void test_stack_trim() @test
 	}
 	assert(n == 3 * coro::KEPT_STACKS);
 }
+
+// free() twice caches the stack once, so two later coroutines never share it.
+fn void test_double_free() @test
+{
+	int n;
+	Coro a;
+	a.init(&count, &n)!!;
+	a.free();
+	a.free();
+	Coro b;
+	Coro c;
+	b.init(&count, &n)!!;
+	c.init(&count, &n)!!;
+	defer
+	{
+		b.free();
+		c.free();
+	}
+	assert(b.stack.ptr != c.stack.ptr);
+}

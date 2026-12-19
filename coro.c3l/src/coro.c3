@@ -123,12 +123,15 @@ fn bool Coro.is_done(&self) => self.done;
 
 <*
  Frees the stack. A suspended coroutine is dropped where it stands: its defers do not run.
+ Freeing it again does nothing.
 
  @require !self.running : "Can't free a running coroutine"
 *>
 fn void Coro.free(&self)
 {
 	VirtualMemory stack = self.stack;
+	if (!stack.ptr) return;
+	self.stack = { };
 	if (stack.size != DEFAULT_STACK_SIZE + GUARD_SIZE)
 	{
 		(void)stack.destroy();
