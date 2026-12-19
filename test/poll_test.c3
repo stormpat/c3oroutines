@@ -302,3 +302,15 @@ fn void test_write_to_closed_pipe_fails() @test
 	coro::run(1)!!;
 	assert(broken_write_failed);
 }
+
+// --- coro::close() of a negative fd fails without touching the poller's fd table ---
+
+fn void test_close_negative_fd() @test
+{
+	CInt[2] fds;
+	assert(posix::pipe(&fds) == 0);
+	coro::nonblock(fds[0])!!; // so the fd table exists
+	assert(@catch(coro::close(-1)));
+	coro::close(fds[0])!!;
+	coro::close(fds[1])!!;
+}

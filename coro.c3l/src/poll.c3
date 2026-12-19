@@ -93,7 +93,7 @@ fn void? close(Fd fd)
 	defer sched_lock.unlock();
 	// Closed under the lock: a woken waiter's retry can't reach wait_fd() before the fd is gone.
 	CInt err = libc::close(fd);
-	if (fd < descs.len)
+	if (fd >= 0 && fd < descs.len)
 	{
 		PollDesc* d = &descs[fd];
 		foreach (w : (Coro*[]) { d.reader, d.writer })
