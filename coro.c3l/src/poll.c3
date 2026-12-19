@@ -69,7 +69,7 @@ fn void sleep_ms(long ms)
 	p.timers.push({ at, c });
 	// A poller that scanned this heap before the push set polling first, so we see it and wake it.
 	if (@atomic_load(polling) && at < @atomic_load(poll_until)) poll_wake();
-	park(&p.lock);
+	park(&p.lock, SLEEP);
 }
 
 <*
@@ -289,8 +289,7 @@ fn void fire_timers() @private
 	Proc* me = proc();
 	for (Coro* c = due.pop(); c; c = due.pop())
 	{
-		c.parked = false;
-		atomic::fetch_sub(&parked_count, (usz)1);
+		unpark(c);
 		me.push(c);
 	}
 	if (@atomic_load(idle)) work_ready.broadcast(); // so idle workers steal a share
@@ -298,7 +297,6 @@ fn void fire_timers() @private
 
 fn void wake(Coro* c) @private
 {
-	c.parked = false;
-	atomic::fetch_sub(&parked_count, (usz)1);
+	unpark(c);
 	run_queue.push(c);
 }

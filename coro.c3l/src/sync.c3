@@ -36,7 +36,7 @@ fn void Lock.lock(&self)
 	}
 	if (!in_task()) abort("Lock.lock would block outside a task");
 	self.waiters.push(current());
-	park(&self.guard); // unlock() hands the lock over: it stays locked for us
+	park(&self.guard, LOCK); // unlock() hands the lock over: it stays locked for us
 }
 
 <*
@@ -97,5 +97,5 @@ fn void WaitGroup.wait(&self)
 	}
 	if (!in_task()) abort("WaitGroup.wait would block outside a task");
 	self.waiters.push(current());
-	park(&self.guard);
+	park(&self.guard, WAIT_GROUP);
 }

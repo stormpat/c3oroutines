@@ -60,7 +60,7 @@ fn void Chan.send(&self, Type value)
 	me.xfer = &value;
 	me.xfer_ok = false;
 	self.senders.push(me);
-	coro::park(&self.lock); // the worker releases the lock
+	coro::park(&self.lock, CHAN_SEND); // the worker releases the lock
 	if (!me.xfer_ok) abort("send on closed channel");
 }
 
@@ -109,7 +109,7 @@ fn Type? Chan.recv(&self)
 	me.xfer = &value;
 	me.xfer_ok = false;
 	self.receivers.push(me);
-	coro::park(&self.lock); // the worker releases the lock
+	coro::park(&self.lock, CHAN_RECV); // the worker releases the lock
 	if (!me.xfer_ok) return coro::CHANNEL_CLOSED~;
 	return value;
 }

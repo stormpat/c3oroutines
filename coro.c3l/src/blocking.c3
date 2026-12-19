@@ -71,7 +71,7 @@ fn void blocking(CoroFn func, void* arg)
 	jobs.push(c);
 	job_count++;
 	job_ready.signal();
-	park(&pool_lock); // the worker releases pool_lock
+	park(&pool_lock, BLOCKING); // the worker releases pool_lock
 }
 
 // New threads get no temp allocator by default; std calls such as tcp::connect need one.

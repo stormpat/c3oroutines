@@ -1,5 +1,5 @@
 module sync_test;
-import coro;
+import coro @public; // @public: the parked counts
 
 // Holders yield while locked: a std Mutex here would block the waiting tasks' workers.
 coro::Lock mu;
@@ -49,6 +49,7 @@ fn void test_lock_relock_is_deadlock() @test
 	defer mu.destroy();
 	coro::spawn(&lock_twice, null)!!;
 	assert(@catch(coro::run(2)) == coro::DEADLOCK);
+	assert(coro::parked[coro::Wait.LOCK.ordinal] == 1);
 	// Leave the parked task runnable, so it finishes and later tests start clean.
 	mu.unlock();
 	mu.unlock();

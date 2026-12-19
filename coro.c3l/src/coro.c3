@@ -28,6 +28,7 @@ struct Coro
 	bool running;
 	bool done;
 	bool parked;
+	Wait wait; // why it is parked
 	Mutex* park_lock; // unlocked by the worker once the task has switched out
 	void* xfer; // channel value slot while parked in send/recv
 	bool xfer_ok; // false when woken by close

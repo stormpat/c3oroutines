@@ -1,5 +1,5 @@
 module chan_test;
-import coro, coro::chan;
+import coro @public, coro::chan; // @public: the parked counts
 
 alias IntChan = Chan{int};
 
@@ -72,6 +72,7 @@ fn void test_deadlock_detected() @test
 	defer ch.free();
 	coro::spawn(&consumer, null)!!;
 	assert(@catch(coro::run()) == coro::DEADLOCK);
+	assert(coro::parked[coro::Wait.CHAN_RECV.ordinal] == 1);
 	ch.close(); // wakes the parked consumer, which then finishes
 	coro::run()!!;
 }

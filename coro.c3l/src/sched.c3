@@ -11,7 +11,7 @@
  Use coro::Lock instead: it parks the task.
 *>
 module coro;
-import std::thread, std::os, std::atomic, std::collections::priorityqueue;
+import std::io, std::thread, std::os, std::atomic, std::collections::priorityqueue;
 
 struct Queue @private
 {
@@ -46,6 +46,18 @@ fn Coro* Queue.pop(&self)
 }
 
 faultdef DEADLOCK, CHANNEL_CLOSED;
+
+// What a parked task waits in. Only the last four can be left when run() finds a deadlock.
+enum Wait : char (String what) @private
+{
+	SLEEP { "sleep_ms" },
+	FD { "read/write" },
+	BLOCKING { "blocking" },
+	CHAN_SEND { "Chan.send" },
+	CHAN_RECV { "Chan.recv" },
+	LOCK { "Lock.lock" },
+	WAIT_GROUP { "WaitGroup.wait" },
+}
 
 // A worker's own run queue. Only its owner pushes; idle workers steal from the queue, never from next.
 // shortcut: a mutex per queue; Go uses a lock-free ring buffer.
@@ -108,7 +120,7 @@ bool stopping @private;
 bool deadlocked @private;
 bool running @private; // inside run(); a second run() (say from a blocking() job) would hang
 // Atomic: changed without sched_lock.
-usz parked_count @private;
+usz[Wait::len] parked @private; // parked tasks by what they wait in
 usz idle @private; // workers waiting on work_ready
 bool waking @private; // a worker was signalled and hasn't left its wait yet
 
@@ -209,22 +221,30 @@ fn bool in_task() @private => proc() && current() && !current().prev;
 
  @require current() != null : "park() called outside a task"
 *>
-fn void park(Mutex* lock) @private
+fn void park(Mutex* lock, Wait wait) @private
 {
 	Coro* c = current();
 	c.parked = true;
+	c.wait = wait;
 	c.park_lock = lock;
-	atomic::fetch_add(&parked_count, (usz)1);
+	atomic::fetch_add(&parked[wait.ordinal], (usz)1);
 	yield();
 }
 
-// park() for timers and fd waits: the caller holds sched_lock, which the worker unlocks after the switch.
+// park() for fd waits: the caller holds sched_lock, which the worker unlocks after the switch.
 fn void park_locked(Coro* c) @private
 {
 	c.parked = true;
+	c.wait = FD;
 	c.park_lock = &sched_lock;
-	atomic::fetch_add(&parked_count, (usz)1);
+	atomic::fetch_add(&parked[Wait.FD.ordinal], (usz)1);
 	yield();
+}
+
+fn void unpark(Coro* c) @private
+{
+	c.parked = false;
+	atomic::fetch_sub(&parked[c.wait.ordinal], (usz)1);
 }
 
 <*
@@ -234,8 +254,7 @@ fn void park_locked(Coro* c) @private
 *>
 fn void ready(Coro* c) @private
 {
-	c.parked = false;
-	atomic::fetch_sub(&parked_count, (usz)1);
+	unpark(c);
 	enqueue(c, next: true);
 }
 
@@ -262,7 +281,8 @@ fn void? spawn(CoroFn func, void* arg, sz stack_size = DEFAULT_STACK_SIZE)
  Runs tasks on `workers` threads (0 = one per CPU, the calling thread is one of them) until none
  are left, freeing each task as it finishes. Unlike Go there is no main task: run() returns only when
  every task has finished, so a task that loops forever keeps it running.
- Returns DEADLOCK when every remaining task is parked, like Go's "all goroutines are asleep".
+ Returns DEADLOCK when every remaining task is parked, like Go's "all goroutines are asleep", and prints
+ what they wait in to stderr, say "coro: deadlock, every task is parked: 2 in Chan.recv, 1 in Lock.lock".
  The tasks stay parked: wake one (say, close its channel) and call run() again.
  Wake-ups that only a plain thread (not a task, not blocking()) would send don't count: run() reports
  DEADLOCK even if such a thread sends on a channel later.
@@ -307,7 +327,19 @@ fn void? run(int workers = 0)
 	foreach (t : threads[:started]) (void)t.join();
 	foreach (&p : procs) p.flush_stacks();
 	trim_stacks();
-	if (deadlocked) return DEADLOCK~;
+	if (!deadlocked) return;
+	// Go prints every blocked goroutine; this says at least what the tasks wait in.
+	io::eprint("coro: deadlock, every task is parked");
+	String sep = ": ";
+	foreach (w : Wait::values)
+	{
+		usz n = parked[w.ordinal];
+		if (!n) continue;
+		io::eprintf("%s%d in %s", sep, n, w.what);
+		sep = ", ";
+	}
+	io::eprintn();
+	return DEADLOCK~;
 }
 
 // Gives the new thread a temp allocator like the main thread's. Tasks may still not yield inside @pool.
@@ -403,7 +435,9 @@ fn Coro* find_work(Proc* me) @private
 		if (!active && !polling && !offloaded)
 		{
 			// Every worker is idle and nothing waits on a timer, fd or pool thread: all done, or deadlocked.
-			deadlocked = @atomic_load(parked_count) > 0;
+			usz n;
+			foreach (&count : parked) n += @atomic_load(*count);
+			deadlocked = n > 0;
 			stopping = true;
 			work_ready.broadcast();
 			return null;
