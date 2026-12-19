@@ -251,3 +251,32 @@ fn void test_earlier_timer_wakes_poller() @test
 	assert(early_ms >= 30);
 	assert(early_ms < 150, "the 10 ms timer fired after %d ms", early_ms);
 }
+
+// --- coro::close() on an fd with a parked reader must wake the poller, or run() never returns ---
+
+CInt[2] closed_fds;
+bool closed_read_failed;
+
+fn void closed_reader(void* arg)
+{
+	char[1] b;
+	if (catch coro::read(closed_fds[0], &b)) closed_read_failed = true;
+}
+
+fn void closer(void* arg)
+{
+	for (int i = 0; i < 20_000; i++) coro::yield(); // the reader parks and the poller settles in kevent
+	coro::close(closed_fds[0])!!;
+}
+
+fn void test_close_wakes_poller() @test
+{
+	assert(posix::pipe(&closed_fds) == 0);
+	defer coro::close(closed_fds[1])!!;
+	coro::nonblock(closed_fds[0])!!;
+	closed_read_failed = false;
+	coro::spawn(&closed_reader, null)!!;
+	coro::spawn(&closer, null)!!;
+	coro::run(4)!!;
+	assert(closed_read_failed);
+}

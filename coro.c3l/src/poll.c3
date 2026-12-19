@@ -103,6 +103,8 @@ fn void? close(Fd fd)
 			io_waiting--;
 			notify();
 		}
+		// notify() skips the poller while a worker is idle, but the poller may now wait on nothing.
+		if (polling) poll_wake();
 		*d = { };
 	}
 	if (err) return io::UNKNOWN_ERROR~;
