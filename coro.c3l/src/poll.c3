@@ -11,7 +11,7 @@
  Close such fds with coro::close(): kqueue drops a closed fd silently, so after a plain close() a new fd
  with the same number could look registered and its waiters would never wake.
 
- shortcut: one waiting task per fd and direction; a second waiter replaces the first.
+ shortcut: one waiting task per fd and direction; a second one gets io::BUSY. Go queues them.
  shortcut: an fd number reused by another thread between coro::close() and a woken waiter's retry
  could be mistaken for the old fd; Go guards against this with a reference count per fd.
 *>
@@ -130,6 +130,7 @@ fn PollDesc* desc(Fd fd) @private
 
 <*
  Reads up to buf.len bytes, parking while a non-blocking fd has no data. Returns 0 at end of file.
+ Fails with io::BUSY when another task already waits on fd in the same direction.
 *>
 fn sz? read(Fd fd, char[] buf)
 {
@@ -143,6 +144,7 @@ fn sz? read(Fd fd, char[] buf)
 
 <*
  Writes all of buf, parking while a non-blocking fd is full.
+ Fails with io::BUSY when another task already waits on fd in the same direction.
 *>
 fn sz? write(Fd fd, char[] buf)
 {
@@ -189,7 +191,13 @@ fn void? wait_fd(Fd fd, bool write) @private
 		sched_lock.unlock();
 		return;
 	}
-	*(write ? &d.writer : &d.reader) = c;
+	Coro** waiter = write ? &d.writer : &d.reader;
+	if (*waiter)
+	{
+		sched_lock.unlock();
+		return io::BUSY~;
+	}
+	*waiter = c;
 	io_waiting++;
 	park_locked(c);
 }

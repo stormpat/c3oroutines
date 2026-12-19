@@ -1,5 +1,5 @@
 module poll_test;
-import std::time, std::thread, std::os::posix, libc, coro, coro::chan;
+import std::time, std::thread, std::io, std::os::posix, libc, coro, coro::chan;
 
 // coro::sleep_ms and coro::read/write park the task, so one worker can serve many waiters.
 
@@ -313,4 +313,47 @@ fn void test_close_negative_fd() @test
 	assert(@catch(coro::close(-1)));
 	coro::close(fds[0])!!;
 	coro::close(fds[1])!!;
+}
+
+// --- a second task waiting on the same fd and direction gets io::BUSY instead of hanging run() ---
+
+CInt[2] busy_fds;
+int busy_got;
+int busy_failed;
+
+fn void busy_reader(void* arg)
+{
+	char[1] b;
+	if (catch err = coro::read(busy_fds[0], &b))
+	{
+		assert(err == io::BUSY);
+		busy_failed++;
+		return;
+	}
+	busy_got++;
+}
+
+fn void busy_writer(void* arg)
+{
+	coro::sleep_ms(5); // both readers have tried by now
+	coro::write(busy_fds[1], "x")!!;
+}
+
+fn void test_second_fd_waiter_is_busy() @test
+{
+	assert(posix::pipe(&busy_fds) == 0);
+	defer
+	{
+		coro::close(busy_fds[0])!!;
+		coro::close(busy_fds[1])!!;
+	}
+	coro::nonblock(busy_fds[0])!!;
+	coro::nonblock(busy_fds[1])!!;
+	busy_got = 0;
+	busy_failed = 0;
+	coro::spawn(&busy_reader, null)!!;
+	coro::spawn(&busy_reader, null)!!;
+	coro::spawn(&busy_writer, null)!!;
+	coro::run(1)!!;
+	assert(busy_got == 1 && busy_failed == 1);
 }
