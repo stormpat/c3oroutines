@@ -269,7 +269,7 @@ fn void ready(Coro* c) @private
  arg must stay valid until the task is done with it: not a local of a function that returns first.
 
  The task runs on a stack of stack_size bytes (64 KB by default). Overflowing it prints "coro: task stack
- overflow" and kills the process with a signal (SIGBUS, SIGSEGV or SIGILL), unless a frame is bigger
+ overflow" and kills the process with SIGBUS or SIGSEGV, unless a frame is bigger
  than the 64 KB guard and jumps it. std's formatting (io::printfn) alone needs about 48 KB.
  A stack_size of 0 or less fails with vm::INVALID_ARGS.
 *>

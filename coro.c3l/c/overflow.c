@@ -1,8 +1,7 @@
 // Stack overflow message. A task that runs off its stack hits the guard below it and gets SIGBUS
 // (macOS) or SIGSEGV (Linux). The handler runs on an alternate stack (each worker's, and the main
 // thread's), since the task's own stack is full. It says so when the fault address is in the running
-// coroutine's guard, then puts the old handler back and returns: the fault repeats and ends the
-// process as it did without us.
+// coroutine's guard, then passes the signal to the handler that was there before, or dies by it.
 
 #include <signal.h>
 #include <stdbool.h>
@@ -19,12 +18,29 @@ static _Thread_local stack_t old_alt;
 static _Thread_local void* alt;
 
 static void on_fault(int sig, siginfo_t* info, void* ctx) {
-	(void)ctx;
 	if (coro_in_guard(info->si_addr)) {
 		static const char msg[] = "coro: task stack overflow; give spawn() a bigger stack_size\n";
 		(void)!write(2, msg, sizeof msg - 1);
 	}
-	sigaction(sig, sig == SIGBUS ? &old_bus : &old_segv, NULL);
+	struct sigaction* old = sig == SIGBUS ? &old_bus : &old_segv;
+	if (old->sa_flags & SA_SIGINFO) {
+		old->sa_sigaction(sig, info, ctx);
+		return;
+	}
+	if (old->sa_handler == SIG_IGN) return;
+	if (old->sa_handler != SIG_DFL) {
+		old->sa_handler(sig);
+		return;
+	}
+	// Die by it now: a fault would repeat on return, but a signal from kill() or raise() wouldn't, and
+	// macOS can't tell them apart (same si_code). Unblocked first, since a raise() left pending for
+	// after the return was lost under Docker on Apple Silicon.
+	signal(sig, SIG_DFL);
+	sigset_t set;
+	sigemptyset(&set);
+	sigaddset(&set, sig);
+	sigprocmask(SIG_UNBLOCK, &set, NULL);
+	raise(sig);
 }
 
 int coro_fault_init(void) {
