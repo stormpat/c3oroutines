@@ -18,17 +18,14 @@ struct Queue @private
 	Coro* head;
 	Coro* tail;
 	sz len;
-	bool waits; // links through Coro.wait_next: a timed-out receiver sits on a run queue while still on it
 }
-
-fn Coro** Queue.link(&self, Coro* c) @inline => self.waits ? &c.wait_next : &c.next;
 
 fn void Queue.push(&self, Coro* c)
 {
-	*self.link(c) = null;
+	c.next = null;
 	if (self.tail)
 	{
-		*self.link(self.tail) = c;
+		self.tail.next = c;
 	}
 	else
 	{
@@ -42,36 +39,15 @@ fn Coro* Queue.pop(&self)
 {
 	Coro* c = self.head;
 	if (!c) return null;
-	self.head = *self.link(c);
+	self.head = c.next;
 	if (!self.head) self.tail = null;
 	self.len--;
 	return c;
 }
 
-// Takes c off the queue if it is on it.
-fn void Queue.remove(&self, Coro* c)
-{
-	Coro* prev;
-	for (Coro* it = self.head; it; prev = it, it = *self.link(it))
-	{
-		if (it != c) continue;
-		if (prev)
-		{
-			*self.link(prev) = *self.link(c);
-		}
-		else
-		{
-			self.head = *self.link(c);
-		}
-		if (self.tail == c) self.tail = prev;
-		self.len--;
-		return;
-	}
-}
-
 faultdef DEADLOCK, CHANNEL_CLOSED, TIMEOUT;
 
-// What a parked task waits in. Only the last four can be left when run() finds a deadlock.
+// What a parked task waits in. Only the last five can be left when run() finds a deadlock.
 enum Wait : char (String what) @private
 {
 	SLEEP { "sleep_ms" },
@@ -81,6 +57,7 @@ enum Wait : char (String what) @private
 	CHAN_RECV { "Chan.recv" },
 	LOCK { "Lock.lock" },
 	WAIT_GROUP { "WaitGroup.wait" },
+	SELECT { "select" },
 }
 
 // A worker's own run queue. Only its owner pushes; idle workers steal from the queue, never from next.
@@ -317,7 +294,11 @@ fn void? run(int workers = 0)
 	defer @atomic_store(running, false);
 	if (workers <= 0) workers = os::num_cpu();
 	procs = mem::new_array(Proc, workers);
-	defer mem::free(procs.ptr);
+	defer
+	{
+		mem::free(procs.ptr);
+		procs = { };
+	}
 	foreach (&p : procs)
 	{
 		p.lock.init()!;

@@ -22,7 +22,6 @@ struct Coro
 	void* caller_sp;
 	Coro* prev;
 	Coro* next; // link in a run queue
-	Coro* wait_next; // link in a Chan's receivers
 	CoroFn func;
 	void* arg;
 	VirtualMemory stack;
@@ -31,9 +30,13 @@ struct Coro
 	bool parked;
 	Wait wait; // why it is parked
 	Mutex* park_lock; // unlocked by the worker once the task has switched out
-	void* xfer; // channel value slot while parked in send/recv
-	bool xfer_ok; // false when woken by close
-	Proc* timer; // whose heap holds this task's recv timeout; set and cleared under the channel lock
+	void* xfer; // the Job while parked in blocking()
+	// While parked in select(), guarded by gate.lock: the worker it parked on, which holds that lock until
+	// the task has switched out.
+	Proc* gate;
+	bool claimed; // a waker or the timer has taken the task
+	bool timed; // its timer is in gate's heap
+	Case* won; // the case that completed, null when the timer fired
 }
 
 // Freed default-size stacks, reused by the next init() to skip mmap/mprotect/munmap. munmap is the

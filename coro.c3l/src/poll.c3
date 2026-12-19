@@ -61,57 +61,42 @@ fn void sleep_ms(long ms)
 		thread::sleep_ms(ms);
 		return;
 	}
-	park_timed(null, ms, SLEEP);
+	Proc* p = proc();
+	p.lock.lock();
+	add_timer(p, ms);
+	park(&p.lock, SLEEP);
 }
 
-<*
- Parks the current task until its timer fires in ms milliseconds. With a lock (a channel's, held by the
- caller), ready() can wake it sooner, after cancel_timer(); the lock is released once the timer is set.
-*>
-fn void park_timed(Mutex* lock, long ms, Wait wait) @private
+// Wakes the current task in ms milliseconds. Called with p.lock held, p = proc().
+fn void add_timer(Proc* p, long ms) @private
 {
-	Coro* c = current();
-	Proc* p = proc();
 	// ~31 years: far below where ms to ns overflows, so a huge value can't wrap into the past.
 	Clock at = clock::now() + time::ms(min(ms, 1_000_000_000_000));
-	p.lock.lock();
-	if (lock)
-	{
-		c.timer = p;
-		lock.unlock(); // a waker now blocks on p.lock in cancel_timer() until the task has switched out
-	}
 	atomic::fetch_add(&timer_count, (usz)1);
-	p.timers.push({ at, c });
+	p.timers.push({ at, current() });
 	// A poller that scanned this heap before the push set polling first, so we see it and wake it.
 	if (@atomic_load(polling) && at < @atomic_load(poll_until)) poll_wake();
-	park(&p.lock, wait);
 }
 
 <*
- Cancels the timer of a task parked by park_timed() with a lock, before waking it. Called with that lock
- held. Returns false when the timer has fired already: it wakes the task, so the caller must not.
+ Takes c's timer out of p's heap, so it won't fire. Called with p.lock held, before the timer fired.
 
  shortcut: a linear search of the heap; fine for hundreds of timers per worker, an indexed heap beyond.
 *>
-fn bool cancel_timer(Coro* c) @private
+fn void remove_timer(Proc* p, Coro* c) @private
 {
-	Proc* p = c.timer;
-	if (!p) return true;
-	p.lock.lock();
-	defer p.lock.unlock();
 	foreach (i, t : p.timers.heap)
 	{
 		if (t.c != c) continue;
 		// Sift it to the root as if it were due first, then pop it. std's remove_at breaks the heap.
 		for (sz j = i; j > 0; j = (j - 1) / 2) p.timers.heap.swap(j, (j - 1) / 2);
 		(void)p.timers.pop();
-		c.timer = null;
 		atomic::fetch_sub(&timer_count, (usz)1);
 		// A poller sleeping until this timer would keep run() waiting for nothing.
 		if (@atomic_load(polling) && t.at <= @atomic_load(poll_until)) poll_wake();
-		return true;
+		return;
 	}
-	return false;
+	abort("select timer not found");
 }
 
 <*
@@ -325,6 +310,7 @@ fn void fire_timers() @private
 		{
 			if (t.at > now) break;
 			(void)p.timers.pop();
+			t.c.claimed = true; // a select() waker now leaves it to us
 			due.push(t.c);
 		}
 		p.lock.unlock();
