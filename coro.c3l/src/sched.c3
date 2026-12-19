@@ -166,6 +166,10 @@ fn void enqueue(Coro* c, bool next = false) @private
 	sched_lock.unlock();
 }
 
+// True in a task a worker resumed, the only place park() works: not outside run(), not on a pool
+// thread, not in a raw Coro, which would park by yielding to whoever resumed it.
+fn bool in_task() @private => proc() && current() && !current().prev;
+
 <*
  Takes the current task off the run queue until someone calls ready() on it.
  The caller holds lock (the channel's); the worker unlocks it only after the task has switched out,

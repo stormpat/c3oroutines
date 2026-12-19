@@ -127,3 +127,31 @@ fn void test_bad_stack_size() @test
 fn void noop_task(void* arg)
 {
 }
+
+// A raw Coro inside a task isn't a task: sleep_ms() there sleeps the thread instead of parking.
+int raw_naps;
+
+fn void raw_nap(void* arg)
+{
+	coro::sleep_ms(5);
+	raw_naps++;
+}
+
+fn void raw_host(void* arg)
+{
+	Coro inner;
+	inner.init(&raw_nap, null)!!;
+	defer inner.free();
+	inner.resume();
+	assert(inner.is_done());
+	coro::sleep_ms(5);
+	raw_naps++;
+}
+
+fn void test_raw_coro_inside_task_sleeps() @test
+{
+	raw_naps = 0;
+	coro::spawn(&raw_host, null)!!;
+	coro::run(1)!!;
+	assert(raw_naps == 2);
+}

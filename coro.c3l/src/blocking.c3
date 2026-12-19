@@ -38,12 +38,12 @@ fn void init_pool() @init @private
 *>
 fn void blocking(CoroFn func, void* arg)
 {
-	Coro* c = current();
-	if (!c)
+	if (!in_task())
 	{
 		func(arg);
 		return;
 	}
+	Coro* c = current();
 	pool_lock.lock();
 	// Each idle thread takes one queued job; start another only when the queue outnumbers them.
 	if (job_count >= pool_idle && pool_threads < MAX_POOL_THREADS)

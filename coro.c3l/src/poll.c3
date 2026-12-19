@@ -55,13 +55,13 @@ usz timer_count @private; // timers in all workers' heaps
 *>
 fn void sleep_ms(long ms)
 {
-	Coro* c = current();
-	Proc* p = proc();
-	if (!c || !p)
+	if (!in_task())
 	{
 		thread::sleep_ms(ms);
 		return;
 	}
+	Coro* c = current();
+	Proc* p = proc();
 	Clock at = clock::now() + time::ms(ms);
 	p.lock.lock();
 	atomic::fetch_add(&timer_count, (usz)1);
@@ -173,8 +173,8 @@ fn void? wait_fd(Fd fd, bool write) @private
 		case EAGAIN: break;
 		default:     return io::UNKNOWN_ERROR~;
 	}
+	if (!in_task()) return io::WOULD_BLOCK~;
 	Coro* c = current();
-	if (!c) return io::WOULD_BLOCK~;
 	sched_lock.lock();
 	// An fd made non-blocking by someone else: kqueue reports its current state when it is added.
 	if (!desc(fd).registered)

@@ -55,6 +55,7 @@ fn void Chan.send(&self, Type value)
 		self.lock.unlock();
 		return;
 	}
+	if (!coro::in_task()) abort("Chan.send would block outside a task");
 	Coro* me = coro::current();
 	me.xfer = &value;
 	me.xfer_ok = false;
@@ -101,6 +102,7 @@ fn Type? Chan.recv(&self)
 		self.lock.unlock();
 		return coro::CHANNEL_CLOSED~;
 	}
+	if (!coro::in_task()) abort("Chan.recv would block outside a task");
 	Type value;
 	Coro* me = coro::current();
 	me.xfer = &value;
