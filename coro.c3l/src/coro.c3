@@ -76,11 +76,24 @@ fn void? Coro.init(&self, CoroFn func, void* arg, sz stack_size = DEFAULT_STACK_
 {
 	if (stack_size <= 0) return vm::INVALID_ARGS~;
 	VirtualMemory stack = new_stack(stack_size)!;
-	*self = { .func = func, .arg = arg, .stack = stack };
+	self.init_on(func, arg, ((char*)stack.ptr)[:stack.size]);
+	self.stack = stack;
+}
+
+<*
+ Like init(), but runs on stack, memory the caller owns: a local or static buffer, an arena, memory to
+ inspect afterwards. It must outlive the coroutine, and free() leaves it alone. There is no guard page,
+ so an overflow silently overwrites whatever lies below the buffer.
+
+ @require stack.len >= 4096 : "a stack needs at least 4 KB"
+*>
+fn void Coro.init_on(&self, CoroFn func, void* arg, char[] stack)
+{
+	*self = { .func = func, .arg = arg };
 
 	// Fake the frame coro_switch pops, so the first switch "returns" into coro_trampoline.
-	// Slot layout must match c/switch.c.
-	ulong* top = (ulong*)(stack.ptr + stack.size);
+	// Slot layout must match c/switch.c. Both ABIs want the stack 16-byte aligned.
+	ulong* top = (ulong*)((uptr)(stack.ptr + stack.len) & ~(uptr)15);
 	$switch:
 		$case env::AARCH64:
 			ulong* frame = top - 20;
@@ -131,7 +144,8 @@ fn void yield()
 fn bool Coro.is_done(&self) => self.done;
 
 <*
- Frees the stack. A suspended coroutine is dropped where it stands: its defers do not run.
+ Frees the stack, unless init_on() was given it. A suspended coroutine is dropped where it stands: its
+ defers do not run.
  Freeing it again does nothing.
 
  @require !self.running : "Can't free a running coroutine"

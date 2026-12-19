@@ -170,3 +170,20 @@ fn void test_in_guard() @test
 	assert(guard_ok);
 	assert(!coro::in_guard(c.stack.ptr)); // no coroutine running
 }
+
+fn void bump(void* arg) => (*(int*)arg)++;
+
+fn void test_init_on_own_stack() @test
+{
+	char[8192] stack;
+	stack[..] = 0xAA;
+	int n;
+	Coro c;
+	c.init_on(&bump, &n, &stack);
+	c.resume();
+	assert(c.is_done() && n == 1);
+	assert(stack[^1] != 0xAA || stack[^17] != 0xAA); // the coroutine's frame went at the top of the buffer
+	c.free(); // must not unmap or cache a stack it doesn't own
+	c.free();
+	stack[0] = 1; // still ours
+}
