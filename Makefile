@@ -20,6 +20,12 @@ echo:
 	c3c compile -O2 $(LIB) examples/echo.c3 -o out/echo
 	./out/echo
 
+# Builds and runs every example but the echo server.
+examples:
+	for f in $(filter-out examples/echo.c3,$(wildcard examples/*.c3)); do \
+		echo "== $$f"; c3c compile -O2 $(LIB) $$f -o out/example && ./out/example || exit 1; \
+	done
+
 # c3oroutines vs Go; writes bench/RESULTS.md.
 bench:
 	./bench/run.sh
@@ -33,4 +39,4 @@ fmt-check:
 clean:
 	rm -rf build out
 
-.PHONY: test test-x64 test-linux echo bench fmt fmt-check clean
+.PHONY: test test-x64 test-linux echo examples bench fmt fmt-check clean
