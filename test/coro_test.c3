@@ -149,3 +149,24 @@ fn void test_double_free() @test
 	}
 	assert(b.stack.ptr != c.stack.ptr);
 }
+
+// The fault handler's check: only the running coroutine's guard counts as an overflow.
+bool guard_ok;
+
+fn void check_guard(void* arg)
+{
+	void* low = coro::current().stack.ptr;
+	void* high = low + coro::GUARD_SIZE; // the first usable byte
+	guard_ok = coro::in_guard(low) && coro::in_guard(high - 1) && !coro::in_guard(high);
+	guard_ok &= !coro::in_guard(low - 1);
+}
+
+fn void test_in_guard() @test
+{
+	Coro c;
+	c.init(&check_guard, null)!!;
+	defer c.free();
+	c.resume();
+	assert(guard_ok);
+	assert(!coro::in_guard(c.stack.ptr)); // no coroutine running
+}

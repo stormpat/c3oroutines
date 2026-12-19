@@ -234,6 +234,13 @@ fn VirtualMemory? new_batch() @private
 	return { batch.ptr, size, READWRITE };
 }
 
+// For the fault handler in c/overflow.c: is addr in the guard of the running coroutine's stack?
+fn bool in_guard(void* addr) @export("coro_in_guard") @private
+{
+	Coro* c = current();
+	return c && addr >= c.stack.ptr && addr < c.stack.ptr + GUARD_SIZE;
+}
+
 fn void entry(Coro* c) @private
 {
 	c.func(c.arg);

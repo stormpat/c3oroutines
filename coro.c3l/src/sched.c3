@@ -141,7 +141,13 @@ fn void init_sched() @init @private
 	sched_lock.init()!!;
 	work_ready.init()!!;
 	if (poll_init()) abort("poller init failed");
+	(void)fault_init(); // without it an overflow still crashes, just with no message
+	(void)alt_stack_on(); // for the main thread's raw Coros, outside run()
 }
+
+extern fn CInt fault_init() @cname("coro_fault_init") @private;
+extern fn CInt alt_stack_on() @cname("coro_alt_stack_on") @private;
+extern fn void alt_stack_off() @cname("coro_alt_stack_off") @private;
 
 // Wakes a worker for a task on the shared queue. Called with sched_lock held.
 fn void notify() @private
@@ -262,8 +268,9 @@ fn void ready(Coro* c) @private
  Starts func(arg) as a new task. Spawned before run(), it starts when run() does.
  arg must stay valid until the task is done with it: not a local of a function that returns first.
 
- The task runs on a stack of stack_size bytes (64 KB by default). Overflowing it kills the process
- with SIGBUS or SIGILL and no message. std's formatting (io::printfn) alone needs about 48 KB.
+ The task runs on a stack of stack_size bytes (64 KB by default). Overflowing it prints "coro: task stack
+ overflow" and kills the process with a signal (SIGBUS, SIGSEGV or SIGILL), unless a frame is bigger
+ than the 64 KB guard and jumps it. std's formatting (io::printfn) alone needs about 48 KB.
  A stack_size of 0 or less fails with vm::INVALID_ARGS.
 *>
 fn void? spawn(CoroFn func, void* arg, sz stack_size = DEFAULT_STACK_SIZE)
@@ -357,6 +364,9 @@ fn int worker(void* arg) @private
 	Proc* me = arg;
 	set_proc(me);
 	defer set_proc(null);
+	// The fault handler's stack: an overflowing task's own is full.
+	bool own_alt = alt_stack_on() != 0;
+	defer if (own_alt) alt_stack_off();
 	int ticks;
 	while (true)
 	{
