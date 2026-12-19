@@ -110,6 +110,7 @@ bool running @private; // inside run(); a second run() (say from a blocking() jo
 // Atomic: changed without sched_lock.
 usz parked_count @private;
 usz idle @private; // workers waiting on work_ready
+bool waking @private; // a worker was signalled and hasn't left its wait yet
 
 tlocal Proc* tls_proc @private;
 
@@ -169,9 +170,32 @@ fn void enqueue(Coro* c, bool next = false) @private
 		if (@atomic_load(polling)) poll_wake();
 		return;
 	}
+	// One wake-up at a time: the woken worker steals this task, or wakes the next worker once it
+	// finds work (see find_work). Go keeps a spinning worker for the same reason.
+	if (@atomic_load(waking) || mem::compare_exchange(&waking, false, true)) return;
 	sched_lock.lock();
-	work_ready.signal();
+	wake_one();
 	sched_lock.unlock();
+}
+
+// Signals one idle worker for the waking flag the caller just set. Called with sched_lock held.
+fn void wake_one() @private
+{
+	// idle only changes under sched_lock, so a worker counted here waits, or is about to clear waking.
+	if (@atomic_load(idle))
+	{
+		work_ready.signal();
+		return;
+	}
+	@atomic_store(waking, false);
+}
+
+// A worker found work by stealing or from the shared queue: more may be waiting, so wake the next.
+// Called with sched_lock held.
+fn void wake_next() @private
+{
+	if (!@atomic_load(idle) || @atomic_load(waking) || mem::compare_exchange(&waking, false, true)) return;
+	wake_one();
 }
 
 // True in a task a worker resumed, the only place park() works: not outside run(), not on a pool
@@ -359,10 +383,15 @@ fn Coro* find_work(Proc* me) @private
 		{
 			// Take our share of the rest too, so tasks that yield don't run ahead of the shared queue.
 			for (sz n = run_queue.len / procs.len; n > 0; n--) me.push(run_queue.pop());
+			wake_next();
 			return c;
 		}
 		c = steal(me);
-		if (c) return c;
+		if (c)
+		{
+			wake_next();
+			return c;
+		}
 		if (stopping) return null;
 		active--;
 		if (!polling && (@atomic_load(timer_count) || io_waiting))
@@ -382,7 +411,11 @@ fn Coro* find_work(Proc* me) @private
 		atomic::fetch_add(&idle, (usz)1);
 		thread::fence(SEQ_CONSISTENT);
 		c = steal(me); // a worker may have queued a task after our first look; see enqueue()
-		if (!c) work_ready.wait(&sched_lock);
+		if (!c)
+		{
+			work_ready.wait(&sched_lock);
+			@atomic_store(waking, false);
+		}
 		atomic::fetch_sub(&idle, (usz)1);
 		active++;
 		if (c) return c;

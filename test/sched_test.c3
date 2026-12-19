@@ -74,7 +74,7 @@ fn void test_idle_workers_steal() @test
 	coro::spawn(&spawn_holders, null)!!;
 	coro::run(4)!!;
 	long ms = start.mark().to_ms();
-	assert(ms < 90, "4 holders took %d ms", ms); // 120 ms if one worker ran them all
+	assert(ms < 55, "4 holders took %d ms", ms); // 60 ms on 2 workers, 120 ms on one
 }
 
 // Two tasks readying each other go through the worker's next slot; a third task must still get turns.
