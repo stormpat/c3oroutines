@@ -128,10 +128,10 @@ fn void ChanCore.close(&self)
 	}
 }
 
-fn void* ChanCore.at(&self, sz i) @private => self.buf + (self.head + i) % self.cap * self.size;
+fn void* ChanCore.at(&self, sz i) => self.buf + (self.head + i) % self.cap * self.size;
 
 // Completes k at once if it can. Called with k.ch locked.
-fn bool ChanCore.try_case(&self, Case* k) @private
+fn bool ChanCore.try_case(&self, Case* k)
 {
 	if (k.send)
 	{
@@ -227,7 +227,7 @@ fn void unlock_all(Case[] cases) @private
 	}
 }
 
-fn CaseQueue* Case.queue(&self) @private => self.send ? &self.ch.senders : &self.ch.receivers;
+fn CaseQueue* Case.queue(&self) => self.send ? &self.ch.senders : &self.ch.receivers;
 
 tlocal sz rotor @private;
 
