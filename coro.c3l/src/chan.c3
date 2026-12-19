@@ -66,6 +66,7 @@ fn void Chan.send(&self, Type value)
 
 <*
  Receives a value. Parks while the channel is empty and open.
+ Fails with CHANNEL_CLOSED once closed and drained: to wait for a close, use `(void)ch.recv()`, not `!!`.
 *>
 fn Type? Chan.recv(&self)
 {

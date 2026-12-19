@@ -5,6 +5,10 @@
 
  Each worker has its own queue: tasks spawned or readied by a task go to that worker's queue, and an
  idle worker steals half of a busy one's. Tasks made runnable outside a worker go to a shared queue.
+
+ Never hold a std Mutex across anything that parks (sleep_ms, read, write, blocking, a channel op):
+ the task may resume on another thread, and other tasks block their worker waiting for it.
+ A Chan{int} with capacity 1 works as a task-aware mutex: send to lock, recv to unlock.
 *>
 module coro;
 import std::thread, std::os, std::atomic, std::collections::priorityqueue;
@@ -229,9 +233,12 @@ fn void? spawn(CoroFn func, void* arg, sz stack_size = DEFAULT_STACK_SIZE)
 
 <*
  Runs tasks on `workers` threads (0 = one per CPU, the calling thread is one of them) until none
- are left, freeing each task as it finishes.
+ are left, freeing each task as it finishes. Unlike Go there is no main task: run() returns only when
+ every task has finished, so a task that loops forever keeps it running.
  Returns DEADLOCK when every remaining task is parked, like Go's "all goroutines are asleep".
  The tasks stay parked: wake one (say, close its channel) and call run() again.
+ Wake-ups that only a plain thread (not a task, not blocking()) would send don't count: run() reports
+ DEADLOCK even if such a thread sends on a channel later.
 
  @require current() == null : "run() called from inside a coroutine"
 *>
