@@ -1,5 +1,5 @@
 module sched_test;
-import std::thread, std::time, coro, coro::chan;
+import std::thread, std::time, std::atomic, coro, coro::chan;
 
 int[16] trace;
 usz trace_len;
@@ -60,7 +60,15 @@ fn void test_run_with_nothing_queued() @test
 
 // --- work stealing ---
 
-fn void hold_worker(void* arg) => thread::sleep_ms(30); // std sleep: holds its worker
+int holding;
+int peak_holding;
+
+fn void hold_worker(void* arg)
+{
+	atomic::fetch_max(&peak_holding, atomic::fetch_add(&holding, 1) + 1);
+	thread::sleep_ms(30); // std sleep: holds its worker
+	atomic::fetch_sub(&holding, 1);
+}
 
 fn void spawn_holders(void* arg)
 {
@@ -68,13 +76,13 @@ fn void spawn_holders(void* arg)
 }
 
 // Spawned inside a task, all four land on one worker's queue; the others must steal them to overlap.
+// Counted, not timed: on a busy machine waking the thieves can take longer than any time limit allows.
 fn void test_idle_workers_steal() @test
 {
-	Clock start = clock::now();
+	peak_holding = 0;
 	coro::spawn(&spawn_holders, null)!!;
 	coro::run(4)!!;
-	long ms = start.mark().to_ms();
-	assert(ms < 55, "4 holders took %d ms", ms); // 60 ms on 2 workers, 120 ms on one
+	assert(peak_holding >= 2, "holders never overlapped"); // 1 without stealing
 }
 
 // Two tasks readying each other go through the worker's next slot; a third task must still get turns.
