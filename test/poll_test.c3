@@ -280,3 +280,25 @@ fn void test_close_wakes_poller() @test
 	coro::run(4)!!;
 	assert(closed_read_failed);
 }
+
+// --- a write to a pipe whose reader is gone fails instead of killing the process with SIGPIPE ---
+
+CInt[2] broken_fds;
+bool broken_write_failed;
+
+fn void broken_writer(void* arg)
+{
+	if (catch coro::write(broken_fds[1], "hello")) broken_write_failed = true;
+}
+
+fn void test_write_to_closed_pipe_fails() @test
+{
+	assert(posix::pipe(&broken_fds) == 0);
+	defer coro::close(broken_fds[1])!!;
+	coro::nonblock(broken_fds[1])!!;
+	libc::close(broken_fds[0]);
+	broken_write_failed = false;
+	coro::spawn(&broken_writer, null)!!;
+	coro::run(1)!!;
+	assert(broken_write_failed);
+}

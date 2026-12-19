@@ -18,8 +18,10 @@ int coro_poll_init(void)
 
 // Watches fd for reading and writing, edge-triggered (EV_CLEAR): an event fires each time the fd
 // becomes ready, until the fd is closed. Fails only if neither direction can be watched.
+// Also turns off SIGPIPE for fd, so a write to a closed peer fails with EPIPE instead of killing the process.
 int coro_poll_register(int fd)
 {
+	fcntl(fd, F_SETNOSIGPIPE, 1);
 	struct kevent ev;
 	EV_SET(&ev, fd, EVFILT_READ, EV_ADD | EV_CLEAR, 0, 0, 0);
 	int r = kevent(kq, &ev, 1, 0, 0, 0);
