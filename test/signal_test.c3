@@ -6,16 +6,22 @@ fn void wait_two(CInt[2]* got)
 	foreach (&sig : got) *sig = coro::wait_signal(libc::SIGUSR1, libc::SIGUSR2)!!;
 }
 
-// The first wait_signal() installs the handlers, so raise only once the waiter is parked.
 fn void raise_two()
 {
-	for (int i = 0; i < 100; i++) coro::yield();
 	libc::raise(libc::SIGUSR2);
 	libc::raise(libc::SIGUSR1);
 }
 
+// The first wait_signal() installs the handlers. Outside a task it returns WOULD_BLOCK without waiting,
+// so the raising task can't beat the waiter to it on another worker.
+fn void catch_usr()
+{
+	assert(@catch(coro::wait_signal(libc::SIGUSR1, libc::SIGUSR2)) == io::WOULD_BLOCK);
+}
+
 fn void test_wait_signal_in_order() @test
 {
+	catch_usr();
 	foreach (workers : (int[]) { 1, 4 })
 	{
 		CInt[2] got;
@@ -29,8 +35,9 @@ fn void test_wait_signal_in_order() @test
 // A signal that comes while no task waits is kept for the next call.
 fn void test_signal_kept_until_waited() @test
 {
+	catch_usr();
 	CInt[2] first;
-	coro::spawn(&wait_two, &first)!!; // installs the handlers, gets the two raised below
+	coro::spawn(&wait_two, &first)!!; // gets the two raised below
 	coro::spawn(&raise_two)!!;
 	coro::run()!!;
 	libc::raise(libc::SIGUSR1); // caught now: no default action, which would end the process
