@@ -3,7 +3,7 @@
  coro::write() on sock.sock park the task instead of the worker.
 *>
 module coro;
-import std::net, std::net::tcp;
+import std::net, std::net::tcp, libc;
 
 <*
  Listens on host:port (port 0 picks a free one; see local_port()).
@@ -35,6 +35,7 @@ fn TcpSocket? accept(TcpServerSocket* server)
 			}
 			return sock;
 		}
+		if (libc::errno() == ECONNABORTED) continue; // a client gave up before we took it; Go retries too
 		wait_fd(server.sock, false)!;
 	}
 }
