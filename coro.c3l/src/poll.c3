@@ -144,7 +144,7 @@ fn void? close(Fd fd)
 {
 	sched_lock.lock();
 	defer sched_lock.unlock();
-	// Closed under the lock: a woken waiter's retry can't reach wait_fd() before the fd is gone.
+	// Closed under the lock: no waiter wakes before the fd is gone.
 	if (fd >= 0 && fd < descs.len && descs[fd].registered) poll_forget(fd);
 	CInt err = libc::close(fd);
 	if (fd >= 0 && fd < descs.len)
@@ -154,6 +154,7 @@ fn void? close(Fd fd)
 		{
 			if (!w) continue;
 			io_waiting--;
+			w.closed = true;
 			wake(w);
 			notify();
 		}
@@ -267,9 +268,12 @@ fn void? wait_fd(Fd fd, bool write) @private
 	*waiter = c;
 	io_waiting++;
 	c.timed = false; // set by whoever times us out
+	c.closed = false;
 	if (at) arm(fd, write, at);
 	park(&sched_lock, FD); // every waker holds sched_lock and clears the waiter slot, so none can run before the switch
 	if (c.timed) return TIMEOUT~;
+	// Not a retry: the fd number may belong to a new fd already, opened by the task that closed it.
+	if (c.closed) return io::UNKNOWN_ERROR~;
 }
 
 // Makes fd's deadline timer for one direction fire by at. Called with sched_lock held.

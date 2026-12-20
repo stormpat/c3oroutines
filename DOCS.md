@@ -672,9 +672,8 @@ fn void serve_one(TcpSocket conn)
 Caveats:
 - After a plain `close()`, the poller still knows the fd: a new fd with the same number could look
   registered, and its waiters never wake.
-- If another thread opens a new fd with the same number between this close and a woken waiter's
-  retry, that waiter can mistake it for the old one. Go guards against this with a reference count per
-  fd.
+- A task still waiting on the fd fails, even if a new fd has its number already. A task that calls
+  `read()` or `write()` with the fd after the close can reach that new fd, as after any `close()`.
 - It also clears the fd's deadlines.
 
 ### `set_read_deadline`, `set_write_deadline` and `set_deadline`

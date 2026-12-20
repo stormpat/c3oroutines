@@ -37,6 +37,7 @@ struct Coro
 	uint gate_run; // the run() gate belongs to
 	bool claimed; // a waker or the timer has taken the task
 	bool timed; // its timer is in gate's heap
+	bool closed; // coro::close() woke it from an fd wait
 	Case* won; // the case that completed, null when the timer fired
 	void* fiber @feat(TSAN); // ThreadSanitizer's for this stack, and for whoever resumed it
 	void* caller_fiber @feat(TSAN);

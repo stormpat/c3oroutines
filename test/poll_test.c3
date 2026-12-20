@@ -281,6 +281,39 @@ fn void test_close_wakes_poller() @test
 	assert(closed_read_failed);
 }
 
+// --- a reader woken by coro::close() fails, even when the closer opens a new fd with the same number ---
+
+CInt[2] reused_fds;
+bool reused_read_failed;
+
+fn void reused_reader(void* arg)
+{
+	char[16] b;
+	if (catch coro::read(closed_fds[0], &b)) reused_read_failed = true;
+}
+
+fn void close_and_reopen(void* arg)
+{
+	coro::close(closed_fds[0])!!;
+	assert(posix::pipe(&reused_fds) == 0);
+	assert(reused_fds[0] == closed_fds[0], "fd %d not reused", closed_fds[0]);
+	libc::write(reused_fds[1], "secret", 6);
+}
+
+fn void test_close_then_reuse_fails_reader() @test
+{
+	assert(posix::pipe(&closed_fds) == 0);
+	defer coro::close(closed_fds[1])!!;
+	coro::nonblock(closed_fds[0])!!;
+	reused_read_failed = false;
+	coro::spawn_ptr(&reused_reader, null)!!;
+	coro::spawn_ptr(&close_and_reopen, null)!!;
+	coro::run(1)!!; // the reader parks before the closer runs
+	libc::close(reused_fds[0]);
+	libc::close(reused_fds[1]);
+	assert(reused_read_failed);
+}
+
 // --- a write to a pipe whose reader is gone fails instead of killing the process with SIGPIPE ---
 
 CInt[2] broken_fds;
