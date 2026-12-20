@@ -54,7 +54,8 @@ fn void? catch_all(CInt[] sigs) @private
 	{
 		if (sig < 1 || sig > 64) return vm::INVALID_ARGS~; // not an assert: those are gone at O2
 		if (sig_caught & 1ul << (sig - 1)) continue;
-		Sigaction sa = { .sa_handler = &on_signal, .sa_flags = (CInt)libc::SA_RESTART };
+		// On the worker's alternate stack: the kernel's signal frame may not fit in what is left of a task's.
+		Sigaction sa = { .sa_handler = &on_signal, .sa_flags = (CInt)(libc::SA_RESTART | libc::SA_ONSTACK) };
 		libc::sigemptyset(&sa.sa_mask);
 		if (libc::sigaction(sig, &sa, null)) return io::UNKNOWN_ERROR~;
 		sig_caught |= 1ul << (sig - 1);
