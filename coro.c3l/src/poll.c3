@@ -311,6 +311,9 @@ fn void set_write_deadline(Fd fd, Clock at) => set_deadlines(fd, at, false, true
 *>
 fn void set_deadline(Fd fd, Clock at) => set_deadlines(fd, at, true, true);
 
+<*
+ @require fd >= 0 : "a deadline on a negative fd"
+*>
 fn void set_deadlines(Fd fd, Clock at, bool read, bool write) @private
 {
 	sched_lock.lock();
