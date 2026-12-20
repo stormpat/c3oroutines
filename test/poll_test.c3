@@ -45,13 +45,13 @@ bool woke;
 
 fn void spinner(void* arg)
 {
-	while (!woke) coro::yield();
+	while (!@atomic_load(woke)) coro::yield();
 }
 
 fn void sleeper(void* arg)
 {
 	coro::sleep_ms(10);
-	woke = true;
+	@atomic_store(woke, true);
 }
 
 fn void test_timer_fires_while_queue_busy() @test
