@@ -1,0 +1,61 @@
+module signal_test;
+import std::io, libc, coro;
+
+fn void wait_two(CInt[2]* got)
+{
+	foreach (&sig : got) *sig = coro::wait_signal(libc::SIGUSR1, libc::SIGUSR2)!!;
+}
+
+// The first wait_signal() installs the handlers, so raise only once the waiter is parked.
+fn void raise_two()
+{
+	for (int i = 0; i < 100; i++) coro::yield();
+	libc::raise(libc::SIGUSR2);
+	libc::raise(libc::SIGUSR1);
+}
+
+fn void test_wait_signal_in_order() @test
+{
+	foreach (workers : (int[]) { 1, 4 })
+	{
+		CInt[2] got;
+		coro::spawn(&wait_two, &got)!!;
+		coro::spawn(&raise_two)!!;
+		coro::run(workers)!!;
+		assert(got == { libc::SIGUSR2, libc::SIGUSR1 }, "got %s", got);
+	}
+}
+
+// A signal that comes while no task waits is kept for the next call.
+fn void test_signal_kept_until_waited() @test
+{
+	CInt[2] first;
+	coro::spawn(&wait_two, &first)!!; // installs the handlers, gets the two raised below
+	coro::spawn(&raise_two)!!;
+	coro::run()!!;
+	libc::raise(libc::SIGUSR1); // caught now: no default action, which would end the process
+	CInt got;
+	coro::spawn(&wait_one, &got)!!;
+	coro::run()!!;
+	assert(got == libc::SIGUSR1);
+}
+
+fn void wait_one(CInt* got) => *got = coro::wait_signal(libc::SIGUSR1)!!;
+
+fn void busy_waiter(fault* err)
+{
+	for (int i = 0; i < 100; i++) coro::yield(); // let wait_one park first
+	if (catch e = coro::wait_signal(libc::SIGUSR1)) *err = e;
+	libc::raise(libc::SIGUSR1); // frees wait_one
+}
+
+fn void test_second_signal_waiter_is_busy() @test
+{
+	CInt got;
+	fault err;
+	coro::spawn(&wait_one, &got)!!;
+	coro::spawn(&busy_waiter, &err)!!;
+	coro::run(1)!!;
+	assert(err == io::BUSY, "got %s", err);
+	assert(got == libc::SIGUSR1);
+}
