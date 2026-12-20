@@ -1,9 +1,9 @@
 module coro;
-import std::io, std::os::posix, std::thread, libc;
+import std::io, std::os::posix, std::thread, std::core::mem::vm, libc;
 
 Mutex sig_lock @private;
 CInt[2] sig_fds @private = { -1, -1 }; // the handler writes to [1], wait_signal() reads [0]
-ulong sig_caught @private; // bit n: signal n has the handler
+ulong sig_caught @private; // bit n - 1: signal n has the handler
 
 fn void init_signal() @init @private => sig_lock.init()!!;
 
@@ -52,11 +52,11 @@ fn void? catch_all(CInt[] sigs) @private
 	}
 	foreach (sig : sigs)
 	{
-		assert(sig > 0 && sig < 64, "signal %d out of range", sig);
-		if (sig_caught & 1ul << sig) continue;
+		if (sig < 1 || sig > 64) return vm::INVALID_ARGS~; // not an assert: those are gone at O2
+		if (sig_caught & 1ul << (sig - 1)) continue;
 		Sigaction sa = { .sa_handler = &on_signal, .sa_flags = (CInt)libc::SA_RESTART };
 		libc::sigemptyset(&sa.sa_mask);
 		if (libc::sigaction(sig, &sa, null)) return io::UNKNOWN_ERROR~;
-		sig_caught |= 1ul << sig;
+		sig_caught |= 1ul << (sig - 1);
 	}
 }

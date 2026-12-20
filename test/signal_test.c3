@@ -1,5 +1,5 @@
 module signal_test;
-import std::io, libc, coro;
+import std::io, std::core::mem::vm, libc, coro;
 
 fn void wait_two(CInt[2]* got)
 {
@@ -65,4 +65,11 @@ fn void test_second_signal_waiter_is_busy() @test
 	coro::run(1)!!;
 	assert(err == io::BUSY, "got %s", err);
 	assert(got == libc::SIGUSR1);
+}
+
+// Checked as an error, not an assert: asserts are compiled out at O2.
+fn void test_signal_out_of_range_fails() @test
+{
+	assert(@catch(coro::wait_signal(0)) == vm::INVALID_ARGS);
+	assert(@catch(coro::wait_signal(65)) == vm::INVALID_ARGS);
 }
