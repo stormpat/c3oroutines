@@ -240,7 +240,8 @@ Caveats:
 - It can't be stopped. A timeout can only stop waiting for it: run it in its own task and wait on a
   channel with `recv_timeout()` (`examples/query_timeout.c3`).
 - Fd deadlines don't reach a call running here.
-- With 64 jobs running, more jobs wait for a free thread.
+- With 64 jobs running, more jobs wait for a free thread, so jobs that wait on each other can
+  deadlock. `run()` can't detect that, or a job that never returns: it waits for them silently.
 - Outside a task, or if no pool thread can be started, `func` runs right away on the calling thread.
 - Each job runs in its own `@pool`: its `tmem` allocations end with it.
 

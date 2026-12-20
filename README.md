@@ -97,9 +97,10 @@ These hold for every call; what holds for one call is in its caveats in DOCS.md.
   allocator (say, a tracking allocator) has to keep such memory on one thread.
 - **Temp allocator**: `tmem` and `@pool` are per thread. Never park or yield inside `@pool`. A std `List`
   never `init()`ed allocates from `tmem` on its first push, so `init(mem)` any list tasks share.
-- **Thread-locals**: a task can resume on another thread after any park or yield, so a `tlocal` read
-  across one may belong to the old thread. Tasks on different workers also run in parallel: share memory
-  through channels, `Lock` or atomics (DOCS.md, Memory model).
+- **Thread-locals**: a task can resume on another thread after any park or yield, and a function looks
+  up a `tlocal`'s address once, even at O0: after a move it reads and writes the old thread's variable,
+  racing with that thread. Tasks on different workers also run in parallel: share memory through
+  channels, `Lock` or atomics (DOCS.md, Memory model).
 - **Locks**: never hold a std `Mutex` across anything that parks; use `coro::Lock`.
 - **Blocking calls**: file I/O, DNS and other blocking calls hold their worker unless wrapped in
   `coro::blocking()`.
@@ -113,11 +114,11 @@ These hold for every call; what holds for one call is in its caveats in DOCS.md.
   tasks alive at once; Fedora 39+, Arch and recent Ubuntu ship 1,048,576, roughly 500,000. Check yours
   with `sysctl vm.max_map_count`. It counts tasks that exist at the same moment, not requests over
   time, but a server with one task per connection holds a task for every open connection, idle
-  keep-alive ones included. Past the cap, `spawn()` fails, and so does any other `mmap` in the process,
-  a big `malloc` included. Raise it as root with `sysctl -w vm.max_map_count=1048576`, or permanently
-  in `/etc/sysctl.d/`. In Docker or Kubernetes, set it on the host: containers can't. Go has no such
-  cap: its runtime can grow and move goroutine stacks, which needs a GC that knows every pointer into
-  them.
+  keep-alive ones included. Past the cap, `spawn()` fails, and so can any other `mmap` in the process:
+  starting a thread fails with `EAGAIN` (a big `malloc` may still work, merged into an existing
+  mapping). Raise it as root with `sysctl -w vm.max_map_count=1048576`, or permanently in
+  `/etc/sysctl.d/`. In Docker or Kubernetes, set it on the host: containers can't. Go has no such cap:
+  its runtime can grow and move goroutine stacks, which needs a GC that knows every pointer into them.
 
 ### What goes wrong
 
@@ -175,8 +176,9 @@ fn void pooled(String name)
 ```
 
 Two more of the same kind: a `tmem` string sent over a channel may be reset before the receiver reads
-it, so send a `mem` copy; and a std `Mutex` held across a park blocks every task that waits for it on
-its whole worker thread, so use `coro::Lock`.
+it, so send a `mem` copy; and a std `Mutex` held across a park breaks in every build: on one worker a
+second locker hangs forever (O2) or aborts with "Mutex deadlock" (O0); on several, the unlock may run
+on another thread and fail, or a waiter blocks its whole worker thread. Use `coro::Lock`.
 
 A segfault in a task, say a null pointer, hangs at full CPU in a debug build on macOS instead of
 crashing: c3c 0.8.7's backtrace printer faults inside the fault handler. A plain std thread does the
