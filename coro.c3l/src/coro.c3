@@ -34,6 +34,7 @@ struct Coro
 	// While parked in select(), guarded by gate.lock: the worker it parked on, which holds that lock until
 	// the task has switched out.
 	Proc* gate;
+	uint gate_run; // the run() gate belongs to
 	bool claimed; // a waker or the timer has taken the task
 	bool timed; // its timer is in gate's heap
 	Case* won; // the case that completed, null when the timer fired

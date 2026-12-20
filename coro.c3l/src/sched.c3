@@ -120,6 +120,7 @@ usz offloaded @private; // parked tasks whose blocking() call runs on a pool thr
 bool stopping @private;
 bool deadlocked @private;
 bool running @private; // inside run(); a second run() (say from a blocking() job) would hang
+uint runs @private; // run() calls so far; a gate from an earlier run() points into freed procs
 // Atomic: changed without sched_lock.
 usz[Wait::len] parked @private; // parked tasks by what they wait in
 usz idle @private; // workers waiting on work_ready
@@ -294,6 +295,7 @@ fn void? run(int workers = 0)
 	@atomic_store(running, true);
 	defer @atomic_store(running, false);
 	if (workers <= 0) workers = os::num_cpu();
+	runs++;
 	procs = mem::new_array(Proc, workers);
 	defer
 	{

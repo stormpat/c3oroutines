@@ -227,3 +227,25 @@ fn void test_opposite_selects_pair_up() @test
 	coro::run(4)!!;
 	assert(swaps == 8000);
 }
+
+fn void select_both(void* arg)
+{
+	int x, y;
+	which = coro::select(a.recv_case(&x), b.recv_case(&y));
+	got = x;
+}
+
+fn void send_a(void* arg) => a.send(7);
+
+// A select left parked by a deadlock is woken by a task in the next run(), whose workers are new.
+fn void test_select_woken_after_deadlock() @test
+{
+	init(0);
+	defer free();
+	got = 0;
+	coro::spawn_ptr(&select_both, null)!!;
+	assert(@catch(coro::run(8)) == coro::DEADLOCK);
+	coro::spawn_ptr(&send_a, null)!!;
+	coro::run(1)!!;
+	assert(which == 0 && got == 7);
+}

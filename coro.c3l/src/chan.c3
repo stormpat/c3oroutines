@@ -177,8 +177,8 @@ fn bool ChanCore.try_case(&self, Case* k)
 fn bool claim(Coro* c) @private
 {
 	// No gate: c parked holding the one channel lock its waker holds now, and has no timer.
-	// Outside run() the gate's worker is gone, and a task left parked by a deadlock has no timer.
-	if (!c.gate || !procs.len)
+	// A gate from an earlier run(), or outside one, is freed; a task left parked by a deadlock has no timer.
+	if (!c.gate || c.gate_run != runs || !procs.len)
 	{
 		bool won = !c.claimed;
 		c.claimed = true;
@@ -268,7 +268,7 @@ fn sz? select_timeout(long ms, Case ...cases)
 	Proc* p = proc();
 	// A lone case without a timer, as in send() and recv(), parks on its channel lock alone: no gate needed.
 	bool lone = cases.len == 1 && ms < 0;
-	*c = { ...*c, .gate = lone ? null : p, .claimed = false, .timed = ms > 0, .won = null };
+	*c = { ...*c, .gate = lone ? null : p, .gate_run = runs, .claimed = false, .timed = ms > 0, .won = null };
 	if (lone)
 	{
 		park(&cases[0].ch.lock, wait);
