@@ -120,7 +120,9 @@ usz offloaded @private; // parked tasks whose blocking() call runs on a pool thr
 bool stopping @private;
 bool deadlocked @private;
 bool running @private; // inside run(); a second run() (say from a blocking() job) would hang
-uint runs @private; // run() calls so far; a gate from an earlier run() points into freed procs
+// Atomic: claim() reads it from plain threads too. Odd while run()'s workers exist, bumped again on the way
+// out, so a gate saved in an earlier run(), or read outside one, never matches: it points into freed procs.
+uint runs @private;
 // Atomic: changed without sched_lock.
 usz[Wait::len] parked @private; // parked tasks by what they wait in
 usz idle @private; // workers waiting on work_ready
@@ -294,7 +296,6 @@ fn void? run(int workers = 0)
 	if (mem::compare_exchange(&running, false, true)) abort("run() called while run() is running");
 	defer @atomic_store(running, false);
 	if (workers <= 0) workers = os::num_cpu();
-	runs++;
 	procs = mem::new_array(Proc, workers);
 	defer
 	{
@@ -311,6 +312,8 @@ fn void? run(int workers = 0)
 		p.lock.destroy();
 		p.timers.free();
 	}
+	atomic::fetch_add(&runs, (uint)1);
+	defer atomic::fetch_add(&runs, (uint)1); // before the locks are destroyed and procs freed
 	Thread[] threads = mem::new_array(Thread, (sz)workers - 1);
 	defer mem::free(threads.ptr);
 
