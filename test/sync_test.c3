@@ -72,7 +72,7 @@ fn void nap_then_done(void* arg)
 fn void wait_all(void* arg)
 {
 	wg.wait();
-	seen = finished;
+	@atomic_store(seen, finished); // both waiters write it
 }
 
 fn void test_wait_group() @test
