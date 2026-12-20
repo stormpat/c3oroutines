@@ -78,6 +78,7 @@ fn void main()
 {
 	Server s;
 	s.lock.init()!!;
+	s.open.init(mem); // not left to the first push: that would allocate from that worker's tmem
 	s.listener = coro::listen("0.0.0.0", PORT)!!;
 	defer
 	{

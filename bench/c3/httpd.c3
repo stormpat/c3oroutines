@@ -54,6 +54,7 @@ fn void? Server.init(&self, String host, int port, Duration idle = time::sec(10)
 {
 	self.listener = coro::listen(host, port)!;
 	self.idle = idle;
+	self.open.init(mem); // not left to the first push: that would allocate from that worker's tmem
 	self.lock.init()!!;
 }
 
