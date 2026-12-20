@@ -3,7 +3,7 @@
  coro::write() on sock.sock park the task instead of the worker.
 *>
 module coro;
-import std::net, std::net::tcp, libc;
+import std::io, std::net, std::net::tcp, libc;
 
 const CONN_ABORTED @private = env::DARWIN ? 53 : 103; // ECONNABORTED: std 0.8.7 has no Linux name for it
 
@@ -13,7 +13,7 @@ const CONN_ABORTED @private = env::DARWIN ? 53 : 103; // ECONNABORTED: std 0.8.7
 fn TcpServerSocket? listen(String host, int port, int backlog = 128)
 {
 	TcpServerSocket server = tcp::listen(host, port, backlog, REUSEADDR)!;
-	if (catch err = nonblock(server.sock))
+	if (catch err = own(server.sock))
 	{
 		(void)server.close();
 		return err~;
@@ -30,7 +30,7 @@ fn TcpSocket? accept(TcpServerSocket* server)
 	{
 		if (try sock = tcp::accept(server))
 		{
-			if (catch err = nonblock(sock.sock))
+			if (catch err = own(sock.sock))
 			{
 				(void)sock.close();
 				return err~;
@@ -40,6 +40,13 @@ fn TcpSocket? accept(TcpServerSocket* server)
 		if (libc::errno() == CONN_ABORTED) continue; // a client gave up before we took it; Go retries too
 		wait_fd(server.sock, false)!;
 	}
+}
+
+// Our sockets don't outlive an exec() into a child process, as in Go.
+fn void? own(Fd fd) @private
+{
+	if (set_cloexec(fd)) return io::UNKNOWN_ERROR~;
+	nonblock(fd)!;
 }
 
 struct ConnectCall @private
@@ -70,7 +77,7 @@ fn TcpSocket? connect(String host, int port)
 	ConnectCall call = { .host = host, .port = port };
 	blocking(&connect_call, &call);
 	if (call.err) return call.err~;
-	if (catch err = nonblock(call.sock.sock))
+	if (catch err = own(call.sock.sock))
 	{
 		(void)call.sock.close();
 		return err~;

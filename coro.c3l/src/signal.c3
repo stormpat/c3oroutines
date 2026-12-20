@@ -42,7 +42,7 @@ fn void? catch_all(CInt[] sigs) @private
 		CInt[2] fds;
 		if (posix::pipe(&fds)) return io::UNKNOWN_ERROR~;
 		// The write end isn't registered: only the handler writes to it, and must never block.
-		if (set_nonblock(fds[1]) || @catch(nonblock(fds[0])))
+		if (set_cloexec(fds[0]) || set_cloexec(fds[1]) || set_nonblock(fds[1]) || @catch(nonblock(fds[0])))
 		{
 			libc::close(fds[0]);
 			libc::close(fds[1]);

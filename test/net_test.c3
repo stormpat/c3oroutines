@@ -1,5 +1,5 @@
 module net_test;
-import std::io, std::net, std::net::tcp, coro, coro::chan;
+import std::io, std::net, std::net::tcp, libc, coro, coro::chan;
 
 // An echo server with one task per connection, and many client tasks, all in one run().
 
@@ -83,4 +83,14 @@ fn void test_connect_refused() @test
 	int free_port = s.local_port()!!;
 	coro::close(s.sock)!!; // nothing listens there now
 	assert(@catch(coro::connect("127.0.0.1", free_port)));
+}
+
+// Sockets from coro::listen(), accept() and connect() don't leak into a child process that exec()s.
+fn void test_listen_sets_cloexec() @test
+{
+	TcpServerSocket server = coro::listen("127.0.0.1", 0)!!;
+	defer coro::close(server.sock)!!;
+	const CInt F_GETFD = 1;
+	const CInt FD_CLOEXEC = 1;
+	assert(libc::fcntl(server.sock, F_GETFD) & FD_CLOEXEC);
 }

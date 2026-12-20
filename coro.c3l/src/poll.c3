@@ -34,6 +34,9 @@ extern fn CInt poll_wait(CInt* out, CInt max, long timeout_ns) @cname("coro_poll
 extern fn void poll_wake() @cname("coro_poll_wake") @private;
 extern fn void poll_forget(Fd fd) @cname("coro_poll_forget") @private;
 extern fn CInt set_nonblock(Fd fd) @cname("coro_nonblock") @private;
+// shortcut: set after the fd exists, so a fork() and exec() on another thread in between still passes it on;
+// accept4() and SOCK_CLOEXEC would close that gap, once std uses them.
+extern fn CInt set_cloexec(Fd fd) @cname("coro_cloexec") @private;
 
 // Poll state of one fd.
 struct PollDesc @private
