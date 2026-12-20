@@ -2,13 +2,13 @@ LIB = --libdir . --lib coro
 SRC = coro.c3l/src/*.c3 test/*.c3 examples/*.c3 bench/c3/*.c3
 
 test:
-	c3c compile-test $(LIB) test/*.c3
-	c3c compile-test -O2 $(LIB) test/*.c3
+	c3c compile-test $(LIB) test/*.c3 bench/c3/httpd.c3
+	c3c compile-test -O2 $(LIB) test/*.c3 bench/c3/httpd.c3
 
 # x86_64 build, runs under Rosetta on Apple Silicon.
 test-x64:
-	c3c compile-test --target macos-x64 $(LIB) test/*.c3
-	c3c compile-test --target macos-x64 -O2 $(LIB) test/*.c3
+	c3c compile-test --target macos-x64 $(LIB) test/*.c3 bench/c3/httpd.c3
+	c3c compile-test --target macos-x64 -O2 $(LIB) test/*.c3 bench/c3/httpd.c3
 
 # Tests on Linux x86_64 in Docker. The image has no source: the repo is mounted, so edits need no rebuild.
 test-linux:
@@ -49,6 +49,10 @@ examples:
 bench:
 	./bench/run.sh
 
+# Only the HTTP rows, printed; needs wrk.
+bench-http:
+	./bench/http.sh
+
 fmt:
 	c3fmt -i $(SRC)
 
@@ -58,4 +62,4 @@ fmt-check:
 clean:
 	rm -rf build out
 
-.PHONY: test test-x64 test-linux test-linux-arm64 stress stress-linux stress-linux-arm64 echo examples bench fmt fmt-check clean
+.PHONY: test test-x64 test-linux test-linux-arm64 stress stress-linux stress-linux-arm64 echo examples bench bench-http fmt fmt-check clean

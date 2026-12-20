@@ -42,5 +42,16 @@ row() {
 	echo "- **TCP echo**: 32-byte round trips per second, 50 clients x 2000 over localhost. Higher is better."
 	echo
 	echo "All tasks run on every core (c3oroutines: one worker per CPU; Go: default GOMAXPROCS)."
+	if command -v wrk > /dev/null; then
+		echo
+		echo "## HTTP"
+		echo
+		bench/http.sh
+		echo
+		echo "wrk, 4 threads and 100 keep-alive connections for 10 s per row, on the same machine as the server,"
+		echo "so the servers likely run at wrk's limit: CPU/req, the server's CPU time per request, shows the cost."
+		echo "\`GET /\` answers a fixed text; \`POST /json\` parses bench/order.json into a struct and answers a JSON"
+		echo "summary. Both servers parse HTTP the same minimal way (bench/c3/httpd.c3, bench/go/http)."
+	fi
 } > bench/RESULTS.md
 cat bench/RESULTS.md

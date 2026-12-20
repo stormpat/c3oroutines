@@ -26,7 +26,7 @@ trap cleanup EXIT INT TERM
 
 echo "building $opt in $work"
 if ! c3c compile-test "$opt" --libdir "$root" --lib coro --build-dir "$work/build" -o "$work/testrun" \
-	"$root"/test/*.c3 >build.txt 2>&1; then
+	"$root"/test/*.c3 "$root"/bench/c3/httpd.c3 >build.txt 2>&1; then
 	cp build.txt "$logs/build.txt"
 	echo "build or first run failed: $logs/build.txt"
 	exit 1
