@@ -1,13 +1,14 @@
 module spawn_test;
-import coro, coro::chan;
+import coro, coro::chan, std::atomic;
 
 int calls;
 int total;
 
 fn void none() => calls++;
-fn void add(int x) => total += x;
-fn void sub(int x) => total -= x;
-fn void add3(int x, int y, int z) => total += x * 100 + y * 10 + z;
+// Atomic: these tasks may run on different workers at once.
+fn void add(int x) => atomic::fetch_add(&total, x);
+fn void sub(int x) => atomic::fetch_sub(&total, x);
+fn void add3(int x, int y, int z) => atomic::fetch_add(&total, x * 100 + y * 10 + z);
 
 fn void send_range(Chan{int}* ch, int from, int to, String tag)
 {
