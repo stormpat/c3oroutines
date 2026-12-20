@@ -7,21 +7,33 @@
 //   The called function must never return.
 //
 // Frame layouts must match coro.c3 (Coro.init).
+//
+// shortcut: no Intel CET shadow stack or arm64 BTI support. Both are opt-in and only enforced when every
+// object in the binary is marked for them, which c3c's aren't; if they get turned on, the switch must
+// swap the shadow stack too, and the trampoline needs a BTI landing pad.
+// No unwind (.cfi) directives: coro_switch changes stacks midway, and backtraces stop at the
+// trampoline, which is the bottom of a task's stack anyway.
 
+// FUNC and END mark an ELF symbol as a function with a size, so perf and gdb name it. Mach-O has neither.
 #if defined(__APPLE__)
 #define SYM(name) "_" #name
+#define FUNC(name) ""
+#define END(name) ""
 #else
 #define SYM(name) #name
+#define FUNC(name) ".type " #name ", %function\n"
+#define END(name) ".size " #name ", .-" #name "\n"
 #endif
 
 #if defined(__aarch64__)
 
 // AAPCS64 callee-saved: x19-x28, x29 (fp), x30 (lr), d8-d15. 20 slots, 160 bytes.
-// x18 is the platform register (reserved on Apple), so it is never touched.
+// x18 is never touched: reserved on Apple, a scratch register on Linux.
 __asm__(
 	".text\n"
 	".p2align 2\n"
 	".globl " SYM(coro_switch) "\n"
+	FUNC(coro_switch)
 	SYM(coro_switch) ":\n"
 	"	sub sp, sp, #160\n"
 	"	stp x19, x20, [sp, #0]\n"
@@ -49,13 +61,16 @@ __asm__(
 	"	ldp d14, d15, [sp, #144]\n"
 	"	add sp, sp, #160\n"
 	"	ret\n"
+	END(coro_switch)
 	"\n"
 	".p2align 2\n"
 	".globl " SYM(coro_trampoline) "\n"
+	FUNC(coro_trampoline)
 	SYM(coro_trampoline) ":\n"
 	"	mov x0, x19\n"
 	"	blr x20\n"
 	"	brk #0\n"
+	END(coro_trampoline)
 );
 
 #elif defined(__x86_64__) && !defined(_WIN32)
@@ -65,6 +80,7 @@ __asm__(
 	".text\n"
 	".p2align 4\n"
 	".globl " SYM(coro_switch) "\n"
+	FUNC(coro_switch)
 	SYM(coro_switch) ":\n"
 	"	pushq %rbp\n"
 	"	pushq %rbx\n"
@@ -87,13 +103,16 @@ __asm__(
 	"	popq %rbx\n"
 	"	popq %rbp\n"
 	"	ret\n"
+	END(coro_switch)
 	"\n"
 	".p2align 4\n"
 	".globl " SYM(coro_trampoline) "\n"
+	FUNC(coro_trampoline)
 	SYM(coro_trampoline) ":\n"
 	"	movq %rbx, %rdi\n"
 	"	callq *%r12\n"
 	"	ud2\n"
+	END(coro_trampoline)
 );
 
 #else
