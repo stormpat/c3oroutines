@@ -5,7 +5,7 @@
  worker threads at any yield. Never yield inside @pool(); give each coroutine its own temp allocator when needed.
 *>
 module coro;
-import std::core::mem::vm, std::thread, std::collections::list, std::sort;
+import std::core::mem::vm, std::thread, std::collections::list, std::sort, std::core::sanitizer, std::core::sanitizer::asan;
 
 alias CoroFn = fn void(void* arg);
 
@@ -40,6 +40,12 @@ struct Coro
 	Case* won; // the case that completed, null when the timer fired
 	void* fiber @feat(TSAN); // ThreadSanitizer's for this stack, and for whoever resumed it
 	void* caller_fiber @feat(TSAN);
+	// AddressSanitizer's: this stack, its fake frames, and the stack that last resumed it.
+	void* asan_bottom @feat(ASAN);
+	sz asan_size @feat(ASAN);
+	void* asan_fake @feat(ASAN);
+	void* caller_bottom @feat(ASAN);
+	sz caller_size @feat(ASAN);
 }
 
 // Freed default-size stacks, reused by the next init() to skip mmap/mprotect/munmap. munmap is the
@@ -127,6 +133,11 @@ fn void Coro.init_on(&self, CoroFn func, void* arg, char[] stack)
 	$if env::THREAD_SANITIZER:
 		self.fiber = tsan_create_fiber(0);
 	$endif
+	$if env::ADDRESS_SANITIZER:
+		self.asan_bottom = stack.ptr;
+		self.asan_size = stack.len;
+		asan::unpoison_memory_region(stack.ptr, stack.len); // a reused stack keeps the poison of frames that never returned
+	$endif
 }
 
 <*
@@ -144,7 +155,14 @@ fn void Coro.resume(&self)
 		self.caller_fiber = tsan_current_fiber();
 		tsan_switch_to_fiber(self.fiber, 0);
 	$endif
+	$if env::ADDRESS_SANITIZER:
+		void* fake;
+		sanitizer::__sanitizer_start_switch_fiber(&fake, self.asan_bottom, self.asan_size);
+	$endif
 	switch_to(&self.caller_sp, self.sp);
+	$if env::ADDRESS_SANITIZER:
+		sanitizer::__sanitizer_finish_switch_fiber(fake, null, null);
+	$endif
 	set_current(self.prev);
 	self.running = false;
 }
@@ -160,7 +178,14 @@ fn void yield()
 	$if env::THREAD_SANITIZER:
 		tsan_switch_to_fiber(c.caller_fiber, 0);
 	$endif
+	$if env::ADDRESS_SANITIZER:
+		// A finished coroutine passes null, so ASan frees its fake frames.
+		sanitizer::__sanitizer_start_switch_fiber(c.done ? null : &c.asan_fake, c.caller_bottom, c.caller_size);
+	$endif
 	switch_to(&c.sp, c.caller_sp);
+	$if env::ADDRESS_SANITIZER:
+		sanitizer::__sanitizer_finish_switch_fiber(c.asan_fake, &c.caller_bottom, &c.caller_size);
+	$endif
 }
 
 fn bool Coro.is_done(&self) => self.done;
@@ -288,6 +313,9 @@ fn bool in_guard(void* addr) @export("coro_in_guard") @private
 
 fn void entry(Coro* c) @private
 {
+	$if env::ADDRESS_SANITIZER:
+		sanitizer::__sanitizer_finish_switch_fiber(null, &c.caller_bottom, &c.caller_size);
+	$endif
 	c.func(c.arg);
 	c.done = true;
 	yield();

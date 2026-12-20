@@ -9,6 +9,10 @@ test:
 test-tsan:
 	c3c compile-test --sanitize=thread --max-stack-object-size 128 $(LIB) test/*.c3 bench/c3/httpd.c3
 
+# Tests under AddressSanitizer: use-after-free, heap and stack overflows. c3c has no use-after-return check.
+test-asan:
+	c3c compile-test --sanitize=address --max-stack-object-size 128 $(LIB) test/*.c3 bench/c3/httpd.c3
+
 # x86_64 build, runs under Rosetta on Apple Silicon.
 test-x64:
 	c3c compile-test --target macos-x64 $(LIB) test/*.c3 bench/c3/httpd.c3
@@ -66,4 +70,4 @@ fmt-check:
 clean:
 	rm -rf build out
 
-.PHONY: test test-tsan test-x64 test-linux test-linux-arm64 stress stress-linux stress-linux-arm64 echo examples bench bench-http fmt fmt-check clean
+.PHONY: test test-tsan test-asan test-x64 test-linux test-linux-arm64 stress stress-linux stress-linux-arm64 echo examples bench bench-http fmt fmt-check clean
