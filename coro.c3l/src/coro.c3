@@ -258,7 +258,7 @@ fn VirtualMemory? new_batch() @private
 fn bool in_guard(void* addr) @export("coro_in_guard") @private
 {
 	Coro* c = current();
-	return c && addr >= c.stack.ptr && addr < c.stack.ptr + GUARD_SIZE;
+	return c && c.stack.ptr && addr >= c.stack.ptr && addr < c.stack.ptr + GUARD_SIZE; // init_on() stacks have no guard
 }
 
 fn void entry(Coro* c) @private
