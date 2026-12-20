@@ -27,8 +27,8 @@ static void on_fault(int sig, siginfo_t* info, void* ctx) {
 		old->sa_sigaction(sig, info, ctx);
 		return;
 	}
-	if (old->sa_handler == SIG_IGN) return;
-	if (old->sa_handler != SIG_DFL) {
+	// SIG_IGN dies too: a real fault would return to the same instruction and fault forever.
+	if (old->sa_handler != SIG_DFL && old->sa_handler != SIG_IGN) {
 		old->sa_handler(sig);
 		return;
 	}
