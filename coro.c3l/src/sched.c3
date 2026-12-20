@@ -262,7 +262,7 @@ fn void ready(Coro* c) @private
 
  The task runs on a stack of stack_size bytes (64 KB by default). Overflowing it prints "coro: task stack
  overflow" and kills the process with SIGBUS or SIGSEGV, unless a frame is bigger
- than the 64 KB guard and jumps it. std's formatting (io::printfn) alone needs about 48 KB.
+ than the 64 KB guard and jumps it. std's formatting (io::printfn) alone needs about 40 KB.
  A stack_size of 0 or less fails with vm::INVALID_ARGS.
 *>
 fn void? spawn_ptr(CoroFn func, void* arg, sz stack_size = DEFAULT_STACK_SIZE)

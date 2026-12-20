@@ -10,7 +10,7 @@ import std::io, coro;
 const char FILL = 0xAA;
 
 // Recurses depth levels and yields at the bottom. The volatile accesses keep the optimizer from folding the
-// frames away; how big each one is still depends on -O. No printing in here: io::printfn needs about 48 KB.
+// frames away; how big each one is still depends on -O. No printing in here: io::printfn needs about 40 KB.
 fn void dig(int depth) @noinline
 {
 	char[256] scratch;
