@@ -30,9 +30,9 @@ echo:
 	c3c compile -O2 $(LIB) examples/echo.c3 -o out/echo
 	./out/echo
 
-# Builds and runs every example but the echo server.
+# Builds and runs every example but the servers, which run until stopped.
 examples:
-	for f in $(filter-out examples/echo.c3,$(wildcard examples/*.c3)); do \
+	for f in $(filter-out examples/echo.c3 examples/graceful.c3,$(wildcard examples/*.c3)); do \
 		echo "== $$f"; c3c compile -O2 $(LIB) $$f -o out/example && ./out/example || exit 1; \
 	done
 
