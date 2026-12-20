@@ -85,7 +85,7 @@ fn Case* CaseQueue.take(&self)
 }
 
 // The untyped part of Chan{Type}: values are copied as size bytes.
-struct ChanCore
+struct ChanCore @private
 {
 	Mutex lock;
 	char* buf;
