@@ -6,8 +6,11 @@ test:
 	c3c compile-test -O2 $(LIB) test/*.c3 bench/c3/httpd.c3
 
 # Tests under ThreadSanitizer: slow, so not part of test. Run it after changing the scheduler or a lock.
+# Races can be rare, so every report is kept in out/tsan/<time>/.
 test-tsan:
-	c3c compile-test --sanitize=thread --max-stack-object-size 128 $(LIB) test/*.c3 bench/c3/httpd.c3
+	@d=out/tsan/$$(date +%Y%m%d-%H%M%S); mkdir -p $$d; \
+	TSAN_OPTIONS=log_path=$$d/race c3c compile-test --sanitize=thread --max-stack-object-size 128 \
+		$(LIB) test/*.c3 bench/c3/httpd.c3 && rmdir $$d || { cat $$d/race.* 2>/dev/null; echo "kept in $$d"; exit 1; }
 
 # Tests under AddressSanitizer: use-after-free, heap and stack overflows. c3c has no use-after-return check.
 test-asan:
