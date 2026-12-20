@@ -11,7 +11,7 @@
  Use coro::Lock instead: it parks the task.
 *>
 module coro;
-import std::io, std::thread, std::os, std::atomic, std::collections::priorityqueue, std::core::sanitizer::tsan;
+import std::io, std::thread, std::os, std::atomic, std::time, std::collections::priorityqueue, std::core::sanitizer::tsan;
 
 struct Queue @private
 {
@@ -70,6 +70,7 @@ struct Proc @private
 	Queue queue;
 	Coro* next; // a task readied by the running one: runs right after it, on this core
 	PriorityQueue{Timer} timers; // sleep_ms() and recv timeouts of tasks on this worker
+	Clock first; // atomic: when the earliest timer is due, FAR_FUTURE for none; read without the lock
 	// Owner only, no lock: free default-size stacks; see Coro.free().
 	VirtualMemory[LOCAL_STACKS] stacks;
 	int stack_count;
@@ -309,6 +310,7 @@ fn void? run(int workers = 0)
 	{
 		p.lock.init()!;
 		p.timers.init(task_heap());
+		p.first = clock::FAR_FUTURE;
 	}
 	defer foreach (&p : procs)
 	{
@@ -335,6 +337,7 @@ fn void? run(int workers = 0)
 
 	worker(&procs[0]);
 	foreach (t : threads[:started]) (void)t.join();
+	drop_fd_timers();
 	foreach (&p : procs) p.flush_stacks();
 	trim_stacks();
 	if (!deadlocked) return;
@@ -442,7 +445,7 @@ fn Coro* find_work(Proc* me) @private
 		}
 		if (stopping) return null;
 		active--;
-		if (!polling && (@atomic_load(timer_count) || io_waiting))
+		if (!polling && (@atomic_load(timer_count) > @atomic_load(fd_timers) || io_waiting))
 		{
 			poll(true);
 			active++;

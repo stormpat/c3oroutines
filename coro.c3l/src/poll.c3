@@ -21,7 +21,9 @@ import std::time, std::thread, std::io, std::atomic, std::collections::priorityq
 struct Timer @private
 {
 	Clock at;
-	Coro* c;
+	Coro* c; // the task to wake, null for an fd's deadline timer
+	Fd fd;
+	bool write;
 }
 
 fn bool Timer.less(self, Timer other) => self.at < other.at;
@@ -43,6 +45,13 @@ struct PollDesc @private
 	bool registered;
 	Clock read_at; // read and accept deadline, 0 for none
 	Clock write_at;
+	// The deadline timer and the heap holding it, null for none. It stays between waits and moves on
+	// when it fires before the deadline, so a deadline pushed forward on every request costs no heap
+	// operation per wait, like Go's.
+	Proc* read_timer;
+	Proc* write_timer;
+	Clock read_timer_at;
+	Clock write_timer_at;
 }
 
 // Guarded by sched_lock, like the run queue.
@@ -52,6 +61,9 @@ usz io_waiting @private;
 bool polling @private; // a worker is inside poll_wait
 Clock poll_until @private; // when that poll_wait times out
 usz timer_count @private; // timers in all workers' heaps
+// fd deadline timers among them. Only a waiter needs one, and io_waiting counts those, so these don't
+// keep run() going or hide a deadlock.
+usz fd_timers @private;
 
 <*
  Parks the current task for at least ms milliseconds. Outside a task it sleeps the thread.
@@ -73,32 +85,37 @@ fn void sleep_ms(long ms)
 fn void add_timer(Proc* p, long ms) @private
 {
 	// ~31 years: far below where ms to ns overflows, so a huge value can't wrap into the past or future.
-	add_timer_at(p, current(), clock::now() + time::ms(min(max(ms, 0), 1_000_000_000_000)));
+	add_timer_at(p, { .at = clock::now() + time::ms(min(max(ms, 0), 1_000_000_000_000)), .c = current() });
 }
 
-// Wakes c at at. Called with p.lock held.
-fn void add_timer_at(Proc* p, Coro* c, Clock at) @private
+// Called with p.lock held.
+fn void add_timer_at(Proc* p, Timer t) @private
 {
 	atomic::fetch_add(&timer_count, (usz)1);
-	p.timers.push({ at, c });
+	if (!t.c) atomic::fetch_add(&fd_timers, (usz)1);
+	p.timers.push(t);
+	p.note_first();
 	// A poller that scanned this heap before the push set polling first, so we see it and wake it.
-	if (@atomic_load(polling) && at < @atomic_load(poll_until)) poll_wake();
+	if (@atomic_load(polling) && t.at < @atomic_load(poll_until)) poll_wake();
 }
 
 <*
- Takes c's timer out of p's heap, so it won't fire. Called with p.lock held, before the timer fired.
+ Takes the timer of key's task, or of key's fd and direction, out of p's heap, so it won't fire. Called
+ with p.lock held, before the timer fired.
 
  shortcut: a linear search of the heap; fine for hundreds of timers per worker, an indexed heap beyond.
 *>
-fn void remove_timer(Proc* p, Coro* c) @private
+fn void remove_timer(Proc* p, Timer key) @private
 {
 	foreach (i, t : p.timers.heap)
 	{
-		if (t.c != c) continue;
+		if (t.c != key.c || t.fd != key.fd || t.write != key.write) continue;
 		// Sift it to the root as if it were due first, then pop it. std's remove_at breaks the heap.
 		for (sz j = i; j > 0; j = (j - 1) / 2) p.timers.heap.swap(j, (j - 1) / 2);
 		(void)p.timers.pop();
+		p.note_first();
 		atomic::fetch_sub(&timer_count, (usz)1);
+		if (!key.c) atomic::fetch_sub(&fd_timers, (usz)1);
 		// A poller sleeping until this timer would keep run() waiting for nothing.
 		if (@atomic_load(polling) && t.at <= @atomic_load(poll_until)) poll_wake();
 		return;
@@ -137,10 +154,11 @@ fn void? close(Fd fd)
 		{
 			if (!w) continue;
 			io_waiting--;
-			if (!untime(w)) continue; // its deadline fired: it is waking already
 			wake(w);
 			notify();
 		}
+		disarm(fd, false);
+		disarm(fd, true);
 		// notify() skips the poller while a worker is idle, but the poller may now wait on nothing.
 		if (polling) poll_wake();
 		*d = { };
@@ -156,7 +174,9 @@ fn void? register(Fd fd) @private
 {
 	if (poll_register(fd)) return io::UNKNOWN_ERROR~;
 	PollDesc* d = desc(fd);
-	*d = { .reader = d.reader, .writer = d.writer, .read_at = d.read_at, .write_at = d.write_at, .registered = true };
+	d.can_read = false;
+	d.can_write = false;
+	d.registered = true;
 }
 
 fn PollDesc* desc(Fd fd) @private
@@ -246,51 +266,64 @@ fn void? wait_fd(Fd fd, bool write) @private
 	}
 	*waiter = c;
 	io_waiting++;
-	c.timed = false;
-	if (at) arm(c, at);
-	park(&sched_lock, FD); // every waker holds sched_lock, so none can run before the switch
-	if (!c.timed) return;
-	// The deadline woke us. Leave the waiter slot, unless fd_ready() or close() has cleared it already.
-	sched_lock.lock();
-	defer sched_lock.unlock();
-	c.timed = false;
-	if (fd < descs.len)
-	{
-		waiter = write ? &descs[fd].writer : &descs[fd].reader;
-		if (*waiter == c)
-		{
-			*waiter = null;
-			io_waiting--;
-			if (polling) poll_wake(); // a poller with no timer waits for this fd alone, like in close()
-		}
-	}
-	return TIMEOUT~;
+	c.timed = false; // set by whoever times us out
+	if (at) arm(fd, write, at);
+	park(&sched_lock, FD); // every waker holds sched_lock and clears the waiter slot, so none can run before the switch
+	if (c.timed) return TIMEOUT~;
 }
 
-// Gives c, parked in wait_fd(), a deadline timer. Called with sched_lock held.
-fn void arm(Coro* c, Clock at) @private
+// Makes fd's deadline timer for one direction fire by at. Called with sched_lock held.
+fn void arm(Fd fd, bool write, Clock at) @private
 {
-	Proc* p = proc() ?: &procs[0];
-	*c = { ...*c, .gate = p, .claimed = false, .timed = true };
+	PollDesc* d = &descs[fd];
+	Proc** p = write ? &d.write_timer : &d.read_timer;
+	Clock* due = write ? &d.write_timer_at : &d.read_timer_at;
+	if (*p && *due <= at) return; // it fires in time, and moves on if the deadline is later by then
+	disarm(fd, write);
+	*p = proc() ?: &procs[0];
+	*due = at;
+	(*p).lock.lock();
+	add_timer_at(*p, { .at = at, .fd = fd, .write = write });
+	(*p).lock.unlock();
+}
+
+// Removes fd's deadline timer for one direction. Called with sched_lock held.
+fn void disarm(Fd fd, bool write) @private
+{
+	PollDesc* d = &descs[fd];
+	Proc** slot = write ? &d.write_timer : &d.read_timer;
+	Proc* p = *slot;
+	if (!p) return;
+	*slot = null;
 	p.lock.lock();
-	add_timer_at(p, c, at);
+	remove_timer(p, { .fd = fd, .write = write });
 	p.lock.unlock();
 }
 
 <*
- Takes an fd waiter from its deadline timer, before waking it; c.timed is false after. Returns false when
- the timer has fired: it wakes c, and c returns TIMEOUT. Called with sched_lock held, which fire_timers()
- holds too, so c.claimed can't change meanwhile.
+ fd's deadline timer for one direction fired on p: times out the waiter once the deadline has passed, or
+ moves the timer on to a later deadline. Returns the task to wake, if any. Called with sched_lock and
+ p.lock held.
 *>
-fn bool untime(Coro* c) @private
+fn Coro* fd_deadline(Proc* p, Timer t, Clock now) @private
 {
-	if (!c.timed) return true;
-	if (c.claimed) return false;
-	c.timed = false;
-	c.gate.lock.lock();
-	remove_timer(c.gate, c);
-	c.gate.lock.unlock();
-	return true;
+	PollDesc* d = &descs[t.fd];
+	*(t.write ? &d.write_timer : &d.read_timer) = null;
+	Coro** waiter = t.write ? &d.writer : &d.reader;
+	Clock at = t.write ? d.write_at : d.read_at;
+	if (!*waiter || !at) return null; // the next wait arms it again
+	if (at > now)
+	{
+		*(t.write ? &d.write_timer : &d.read_timer) = p;
+		*(t.write ? &d.write_timer_at : &d.read_timer_at) = at;
+		add_timer_at(p, { .at = at, .fd = t.fd, .write = t.write });
+		return null;
+	}
+	Coro* c = *waiter;
+	*waiter = null;
+	io_waiting--;
+	c.timed = true;
+	return c;
 }
 
 <*
@@ -321,20 +354,29 @@ fn void set_deadlines(Fd fd, Clock at, bool read, bool write) @private
 	PollDesc* d = desc(fd);
 	if (read) d.read_at = at;
 	if (write) d.write_at = at;
-	foreach (w : (Coro*[]) { read ? d.reader : null, write ? d.writer : null })
+	foreach (dir : (bool[]) { false, true })
 	{
-		if (!w || !untime(w)) continue;
-		if (!at) continue; // no deadline now: it waits for the fd alone
-		if (at > clock::now())
+		if (dir ? !write : !read) continue;
+		if (!at)
 		{
-			arm(w, at);
+			disarm(fd, dir); // no deadline now: a waiter waits for the fd alone
 			continue;
 		}
-		// Due already: wake it as its timer would. It clears its waiter slot itself.
-		w.timed = true;
-		w.claimed = true;
-		wake(w);
+		Coro** waiter = dir ? &d.writer : &d.reader;
+		Coro* c = *waiter;
+		if (!c) continue; // the next wait arms the timer
+		if (at > clock::now())
+		{
+			arm(fd, dir, at);
+			continue;
+		}
+		// Due already: time it out now, as its timer would.
+		*waiter = null;
+		io_waiting--;
+		c.timed = true;
+		wake(c);
 		notify();
+		if (polling) poll_wake(); // a poller with no timer waits for this fd alone, like in close()
 	}
 }
 
@@ -346,13 +388,10 @@ fn void fd_ready(Fd fd, bool write) @private
 	PollDesc* d = &descs[fd];
 	Coro** waiter = write ? &d.writer : &d.reader;
 	Coro* c = *waiter;
-	if (!c || !untime(c))
+	if (!c)
 	{
 		// Nobody waits, or the deadline beat this edge: keep it for the next wait.
 		*(write ? &d.can_write : &d.can_read) = true;
-		if (!c) return;
-		*waiter = null;
-		io_waiting--;
 		return;
 	}
 	wake(c);
@@ -397,13 +436,28 @@ fn void poll(bool block) @private
 fn Clock next_timer() @private
 {
 	Clock at = clock::FAR_FUTURE;
-	foreach (&p : procs)
-	{
-		p.lock.lock();
-		if (try t = p.timers.first()) at = min(at, t.at);
-		p.lock.unlock();
-	}
+	foreach (&p : procs) at = min(at, @atomic_load(p.first));
 	return at;
+}
+
+// run() frees the heaps, and with them the fd deadline timers left in them. Called once its workers are gone.
+fn void drop_fd_timers() @private
+{
+	foreach (&d : descs)
+	{
+		d.read_timer = null;
+		d.write_timer = null;
+	}
+	timer_count = 0; // only fd timers can be left: a task's timer keeps run() going
+	fd_timers = 0;
+}
+
+// Publishes when p's earliest timer is due. Called with p.lock held, after each change to p.timers.
+fn void Proc.note_first(&self) @private
+{
+	Clock at = clock::FAR_FUTURE;
+	if (try t = self.timers.first()) at = t.at;
+	@atomic_store(self.first, at);
 }
 
 // Queues every task whose timer has expired, from all workers' heaps, on this worker.
@@ -413,20 +467,33 @@ fn void fire_timers() @private
 	if (!@atomic_load(timer_count)) return;
 	Clock now = clock::now();
 	Queue due;
+	usz fired;
+	usz fired_fd;
 	foreach (&p : procs)
 	{
+		if (@atomic_load(p.first) > now) continue; // nothing due: skip its lock
 		p.lock.lock();
 		while (try t = p.timers.first())
 		{
 			if (t.at > now) break;
 			(void)p.timers.pop();
+			fired++;
+			if (!t.c)
+			{
+				fired_fd++;
+				Coro* c = fd_deadline(p, t, now);
+				if (c) due.push(c);
+				continue;
+			}
 			t.c.claimed = true; // a select() waker now leaves it to us
 			due.push(t.c);
 		}
+		p.note_first();
 		p.lock.unlock();
 	}
+	if (fired) atomic::fetch_sub(&timer_count, fired);
+	if (fired_fd) atomic::fetch_sub(&fd_timers, fired_fd);
 	if (!due.len) return;
-	atomic::fetch_sub(&timer_count, (usz)due.len);
 	Proc* me = proc();
 	for (Coro* c = due.pop(); c; c = due.pop())
 	{

@@ -70,9 +70,12 @@ fn void test_data_before_deadline() @test
 	coro::set_read_deadline(fds[0], after_ms(500));
 	coro::spawn(&read_one, fds[0], &r)!!;
 	coro::spawn(&write_later, fds[1], 5)!!;
+	Clock start = clock::now();
 	coro::run()!!;
 	assert(!r.err && r.n == 2, "got %s, %d bytes", r.err, r.n);
 	assert(r.ms < 400);
+	// The fd's deadline timer outlives the read, but must not keep run() going until it fires.
+	assert(since_ms(start) < 400, "run() took %d ms", since_ms(start));
 }
 
 fn void test_past_deadline_fails_at_once() @test
@@ -147,6 +150,58 @@ fn void test_extend_deadline_of_waiting_read() @test
 	coro::spawn(&read_one, fds[0], &r)!!;
 	coro::spawn(&extend_later, fds[0])!!;
 	coro::spawn(&write_later, fds[1], 300)!!;
+	coro::run()!!;
+	assert(!r.err && r.n == 2, "got %s after %d ms", r.err, r.ms);
+}
+
+// A read that gets its data in time leaves the fd's deadline timer armed, due at 100 ms.
+fn void read_before_deadline(CInt[2]* fds)
+{
+	coro::set_read_deadline((*fds)[0], after_ms(100));
+	coro::spawn(&write_later, (*fds)[1], 5)!!;
+	char[16] buf;
+	coro::read((*fds)[0], &buf)!!;
+}
+
+fn void reuse_fd(Result* r)
+{
+	CInt[2] fds;
+	open_pipe(&fds);
+	read_before_deadline(&fds);
+	close_pipe(&fds);
+	CInt[2] again;
+	open_pipe(&again);
+	defer close_pipe(&again);
+	assert(again[0] == fds[0], "fd %d not reused", fds[0]);
+	coro::spawn(&write_later, again[1], 200)!!;
+	read_one(again[0], r);
+}
+
+// The old fd's timer must not time out a read on the new fd with the same number.
+fn void test_reused_fd_ignores_old_timer() @test
+{
+	Result r;
+	coro::spawn(&reuse_fd, &r)!!;
+	coro::run()!!;
+	assert(!r.err && r.n == 2, "got %s after %d ms", r.err, r.ms);
+}
+
+fn void extend_after_read(Result* r)
+{
+	CInt[2] fds;
+	open_pipe(&fds);
+	defer close_pipe(&fds);
+	read_before_deadline(&fds);
+	coro::set_read_deadline(fds[0], after_ms(1000));
+	coro::spawn(&write_later, fds[1], 200)!!;
+	read_one(fds[0], r);
+}
+
+// The timer left from the first read is due before the new deadline: it must not end the second read.
+fn void test_leftover_timer_keeps_later_deadline() @test
+{
+	Result r;
+	coro::spawn(&extend_after_read, &r)!!;
 	coro::run()!!;
 	assert(!r.err && r.n == 2, "got %s after %d ms", r.err, r.ms);
 }

@@ -192,7 +192,7 @@ fn bool claim(Coro* c) @private
 	defer p.lock.unlock();
 	if (c.claimed) return false;
 	c.claimed = true;
-	if (c.timed) remove_timer(p, c);
+	if (c.timed) remove_timer(p, { .c = c });
 	return true;
 }
 
