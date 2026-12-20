@@ -25,6 +25,15 @@ stress-linux:
 	docker run --rm --platform linux/amd64 -e COMMIT=$(shell git describe --always --dirty) \
 		-v "$(CURDIR)":/src c3oroutines-linux test/stress.sh $(RUNS) $(OPT) $(LOAD)
 
+# Native on Apple Silicon. The first build compiles c3c from source, so it takes a while.
+test-linux-arm64:
+	docker build --platform linux/arm64 -t c3oroutines-linux-arm64 - < Dockerfile.arm64
+	docker run --rm --platform linux/arm64 -v "$(CURDIR)":/src c3oroutines-linux-arm64
+
+stress-linux-arm64:
+	docker run --rm --platform linux/arm64 -e COMMIT=$(shell git describe --always --dirty) \
+		-v "$(CURDIR)":/src c3oroutines-linux-arm64 test/stress.sh $(RUNS) $(OPT) $(LOAD)
+
 # TCP echo server on port 8080; try `nc localhost 8080`.
 echo:
 	c3c compile -O2 $(LIB) examples/echo.c3 -o out/echo
@@ -49,4 +58,4 @@ fmt-check:
 clean:
 	rm -rf build out
 
-.PHONY: test test-x64 test-linux stress stress-linux echo examples bench fmt fmt-check clean
+.PHONY: test test-x64 test-linux test-linux-arm64 stress stress-linux stress-linux-arm64 echo examples bench fmt fmt-check clean

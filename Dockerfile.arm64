@@ -1,0 +1,31 @@
+# Linux arm64 test environment: `make test-linux-arm64` builds this and runs `make test` on the mounted
+# source. c3c ships no Linux arm64 release, so this builds it from source; on Apple Silicon it runs
+# natively, much faster than the emulated x86_64 image in Dockerfile.
+# Trixie, not bookworm: bookworm's clang 14 rejects a warning flag in c3c's build.
+FROM --platform=linux/arm64 debian:trixie-slim AS build
+
+ARG C3C_VERSION=0.8.7
+
+RUN apt-get update \
+	&& apt-get install -y --no-install-recommends ca-certificates clang cmake git libcurl4-openssl-dev make
+
+# C3_FETCH_LLVM downloads a prebuilt LLVM, which c3c links in statically.
+RUN git clone -q -c advice.detachedHead=false --depth 1 --branch "v${C3C_VERSION}" \
+		https://github.com/c3lang/c3c /c3c \
+	&& cmake -B /c3c/build -S /c3c -DC3_FETCH_LLVM=ON -DCMAKE_BUILD_TYPE=Release \
+	&& cmake --build /c3c/build -j \
+	&& mkdir /opt/c3 \
+	&& mv /c3c/build/c3c /c3c/build/lib /opt/c3/
+
+# Only c3c and its std carry over, not the build tools: c3c needs a C compiler for the library's C files.
+FROM --platform=linux/arm64 debian:trixie-slim
+
+RUN apt-get update \
+	&& apt-get install -y --no-install-recommends gcc libc6-dev libcurl4t64 make \
+	&& rm -rf /var/lib/apt/lists/*
+
+COPY --from=build /opt/c3 /opt/c3
+RUN ln -s /opt/c3/c3c /usr/local/bin/c3c && c3c --version
+
+WORKDIR /src
+CMD ["make", "test"]

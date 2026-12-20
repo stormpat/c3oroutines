@@ -1,5 +1,5 @@
 # Linux test environment: `make test-linux` builds this and runs `make test` on the mounted source.
-# c3c ships Linux builds for x86_64 only, so this is linux/amd64 (emulated on Apple Silicon).
+# This uses c3c's x86_64 Linux release, emulated on Apple Silicon. Linux arm64: Dockerfile.arm64.
 FROM --platform=linux/amd64 debian:bookworm-slim
 
 ARG C3C_VERSION=0.8.7
