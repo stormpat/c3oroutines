@@ -80,9 +80,6 @@ extern fn void* tsan_current_fiber() @cname("__tsan_get_current_fiber") @feat(TS
 extern fn void* tsan_create_fiber(CUInt flags) @cname("__tsan_create_fiber") @feat(TSAN);
 extern fn void tsan_destroy_fiber(void* fiber) @cname("__tsan_destroy_fiber") @feat(TSAN);
 extern fn void tsan_switch_to_fiber(void* fiber, CUInt flags) @cname("__tsan_switch_to_fiber") @feat(TSAN);
-extern fn void tsan_release(void* addr) @cname("__tsan_release") @feat(TSAN);
-extern fn void tsan_ignore_sync_begin(ZString file, CInt line) @cname("AnnotateIgnoreSyncBegin") @feat(TSAN);
-extern fn void tsan_ignore_sync_end(ZString file, CInt line) @cname("AnnotateIgnoreSyncEnd") @feat(TSAN);
 
 extern fn void trampoline() @cname("coro_trampoline");
 

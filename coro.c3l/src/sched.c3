@@ -387,14 +387,10 @@ fn int worker(void* arg) @private
 		if (lock)
 		{
 			c.park_lock = null;
-			$if env::THREAD_SANITIZER:
-				tsan_release(lock); // what this worker did to c since the switch
-				tsan_ignore_sync_begin(null, 0); // park() told ThreadSanitizer about this unlock already
-			$endif
+			// park() told ThreadSanitizer the task let go of lock; this worker takes it over to unlock it.
+			tsan::mutex_pre_lock(lock, (MutexFlags)0);
+			tsan::mutex_post_lock(lock, (MutexFlags)0, 0);
 			lock.unlock(); // from here on c belongs to whoever readies it
-			$if env::THREAD_SANITIZER:
-				tsan_ignore_sync_end(null, 0);
-			$endif
 		}
 		if (done)
 		{
