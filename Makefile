@@ -5,6 +5,10 @@ test:
 	c3c compile-test $(LIB) test/*.c3 bench/c3/httpd.c3
 	c3c compile-test -O2 $(LIB) test/*.c3 bench/c3/httpd.c3
 
+# Tests under ThreadSanitizer: slow, so not part of test. Run it after changing the scheduler or a lock.
+test-tsan:
+	c3c compile-test --sanitize=thread --max-stack-object-size 128 $(LIB) test/*.c3 bench/c3/httpd.c3
+
 # x86_64 build, runs under Rosetta on Apple Silicon.
 test-x64:
 	c3c compile-test --target macos-x64 $(LIB) test/*.c3 bench/c3/httpd.c3
@@ -62,4 +66,4 @@ fmt-check:
 clean:
 	rm -rf build out
 
-.PHONY: test test-x64 test-linux test-linux-arm64 stress stress-linux stress-linux-arm64 echo examples bench bench-http fmt fmt-check clean
+.PHONY: test test-tsan test-x64 test-linux test-linux-arm64 stress stress-linux stress-linux-arm64 echo examples bench bench-http fmt fmt-check clean

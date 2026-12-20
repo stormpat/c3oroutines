@@ -38,6 +38,8 @@ struct Coro
 	bool claimed; // a waker or the timer has taken the task
 	bool timed; // its timer is in gate's heap
 	Case* won; // the case that completed, null when the timer fired
+	void* fiber @feat(TSAN); // ThreadSanitizer's for this stack, and for whoever resumed it
+	void* caller_fiber @feat(TSAN);
 }
 
 // Freed default-size stacks, reused by the next init() to skip mmap/mprotect/munmap. munmap is the
@@ -67,6 +69,15 @@ fn Coro* current() @noinline => tls_current;
 fn void set_current(Coro* c) @noinline @private => tls_current = c;
 
 extern fn void switch_to(void** save_sp, void* new_sp) @cname("coro_switch");
+// ThreadSanitizer keeps a call stack per thread: without these it mixes up the coroutines' calls and crashes.
+extern fn void* tsan_current_fiber() @cname("__tsan_get_current_fiber") @feat(TSAN);
+extern fn void* tsan_create_fiber(CUInt flags) @cname("__tsan_create_fiber") @feat(TSAN);
+extern fn void tsan_destroy_fiber(void* fiber) @cname("__tsan_destroy_fiber") @feat(TSAN);
+extern fn void tsan_switch_to_fiber(void* fiber, CUInt flags) @cname("__tsan_switch_to_fiber") @feat(TSAN);
+extern fn void tsan_release(void* addr) @cname("__tsan_release") @feat(TSAN);
+extern fn void tsan_ignore_sync_begin(ZString file, CInt line) @cname("AnnotateIgnoreSyncBegin") @feat(TSAN);
+extern fn void tsan_ignore_sync_end(ZString file, CInt line) @cname("AnnotateIgnoreSyncEnd") @feat(TSAN);
+
 extern fn void trampoline() @cname("coro_trampoline");
 
 <*
@@ -113,6 +124,9 @@ fn void Coro.init_on(&self, CoroFn func, void* arg, char[] stack)
 			unsupported("c3oroutines needs aarch64 or x86_64");
 	$endswitch
 	self.sp = frame;
+	$if env::THREAD_SANITIZER:
+		self.fiber = tsan_create_fiber(0);
+	$endif
 }
 
 <*
@@ -126,6 +140,10 @@ fn void Coro.resume(&self)
 	self.prev = current();
 	self.running = true;
 	set_current(self);
+	$if env::THREAD_SANITIZER:
+		self.caller_fiber = tsan_current_fiber();
+		tsan_switch_to_fiber(self.fiber, 0);
+	$endif
 	switch_to(&self.caller_sp, self.sp);
 	set_current(self.prev);
 	self.running = false;
@@ -139,6 +157,9 @@ fn void Coro.resume(&self)
 fn void yield()
 {
 	Coro* c = current();
+	$if env::THREAD_SANITIZER:
+		tsan_switch_to_fiber(c.caller_fiber, 0);
+	$endif
 	switch_to(&c.sp, c.caller_sp);
 }
 
@@ -153,6 +174,10 @@ fn bool Coro.is_done(&self) => self.done;
 *>
 fn void Coro.free(&self)
 {
+	$if env::THREAD_SANITIZER:
+		if (self.fiber) tsan_destroy_fiber(self.fiber);
+		self.fiber = null;
+	$endif
 	VirtualMemory stack = self.stack;
 	if (!stack.ptr) return;
 	self.stack = { };
@@ -265,6 +290,6 @@ fn void entry(Coro* c) @private
 {
 	c.func(c.arg);
 	c.done = true;
-	switch_to(&c.sp, c.caller_sp);
+	yield();
 	unreachable("finished coroutine was resumed");
 }

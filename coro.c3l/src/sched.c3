@@ -11,7 +11,7 @@
  Use coro::Lock instead: it parks the task.
 *>
 module coro;
-import std::io, std::thread, std::os, std::atomic, std::collections::priorityqueue;
+import std::io, std::thread, std::os, std::atomic, std::collections::priorityqueue, std::core::sanitizer::tsan;
 
 struct Queue @private
 {
@@ -238,6 +238,9 @@ fn void park(Mutex* lock, Wait wait) @private
 	c.wait = wait;
 	c.park_lock = lock;
 	atomic::fetch_add(&parked[wait.ordinal], (usz)1);
+	// ThreadSanitizer only takes an unlock from the fiber that locked: this task, not its worker.
+	tsan::mutex_pre_unlock(lock, (MutexFlags)0);
+	tsan::mutex_post_unlock(lock, (MutexFlags)0);
 	yield();
 }
 
@@ -384,7 +387,14 @@ fn int worker(void* arg) @private
 		if (lock)
 		{
 			c.park_lock = null;
+			$if env::THREAD_SANITIZER:
+				tsan_release(lock); // what this worker did to c since the switch
+				tsan_ignore_sync_begin(null, 0); // park() told ThreadSanitizer about this unlock already
+			$endif
 			lock.unlock(); // from here on c belongs to whoever readies it
+			$if env::THREAD_SANITIZER:
+				tsan_ignore_sync_end(null, 0);
+			$endif
 		}
 		if (done)
 		{
