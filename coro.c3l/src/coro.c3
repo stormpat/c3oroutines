@@ -75,7 +75,7 @@ extern fn void trampoline() @cname("coro_trampoline");
 *>
 fn void? Coro.init(&self, CoroFn func, void* arg, sz stack_size = DEFAULT_STACK_SIZE)
 {
-	if (stack_size <= 0) return vm::INVALID_ARGS~;
+	if (stack_size <= 0 || stack_size > sz::max / 2) return vm::INVALID_ARGS~; // no room to add the guard and round up
 	VirtualMemory stack = new_stack(stack_size)!;
 	self.init_on(func, arg, ((char*)stack.ptr)[:stack.size]);
 	self.stack = stack;

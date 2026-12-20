@@ -130,6 +130,7 @@ fn void test_bad_stack_size() @test
 {
 	assert(@catch(coro::spawn_ptr(&noop_task, null, 0)));
 	assert(@catch(coro::spawn_ptr(&noop_task, null, -1)));
+	assert(@catch(coro::spawn_ptr(&noop_task, null, sz::max)) == vm::INVALID_ARGS);
 }
 
 fn void noop_task(void* arg)
