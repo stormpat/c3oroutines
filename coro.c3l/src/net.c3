@@ -5,6 +5,8 @@
 module coro;
 import std::net, std::net::tcp, libc;
 
+const CONN_ABORTED @private = env::DARWIN ? 53 : 103; // ECONNABORTED: std 0.8.7 has no Linux name for it
+
 <*
  Listens on host:port (port 0 picks a free one; see local_port()).
 *>
@@ -35,7 +37,7 @@ fn TcpSocket? accept(TcpServerSocket* server)
 			}
 			return sock;
 		}
-		if (libc::errno() == ECONNABORTED) continue; // a client gave up before we took it; Go retries too
+		if (libc::errno() == CONN_ABORTED) continue; // a client gave up before we took it; Go retries too
 		wait_fd(server.sock, false)!;
 	}
 }
