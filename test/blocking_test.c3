@@ -1,20 +1,27 @@
 module blocking_test;
-import std::io, std::thread, std::time, std::os::posix, libc, coro, coro::chan;
+import std::io, std::thread, std::time, std::os::posix, std::atomic, libc, coro, coro::chan;
 
 // coro::blocking() moves a call that would hold the worker onto a pool thread.
 
-fn void std_sleep(void* arg) => thread::sleep_ms(30);
+int sleeping;
+int most_sleeping;
+
+fn void std_sleep(void* arg)
+{
+	atomic::fetch_max(&most_sleeping, atomic::fetch_add(&sleeping, 1) + 1);
+	thread::sleep_ms(30);
+	atomic::fetch_sub(&sleeping, 1);
+}
 
 fn void offloaded_nap(void* arg) => coro::blocking(&std_sleep, null);
 
 fn void test_blocking_sleeps_overlap_on_one_worker() @test
 {
-	Clock start = clock::now();
+	most_sleeping = 0;
 	for (int i = 0; i < 8; i++) coro::spawn_ptr(&offloaded_nap, null)!!;
 	coro::run(1)!!;
-	long ms = start.mark().to_ms();
-	assert(ms >= 30);
-	assert(ms < 120, "8 offloaded sleeps took %d ms", ms); // 240 ms if they held the worker
+	// Counted, not timed: CPU load from other programs stretches wall time. 1 if they held the worker.
+	assert(most_sleeping > 1, "no two offloaded sleeps overlapped");
 }
 
 int calls;

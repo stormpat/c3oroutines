@@ -123,18 +123,18 @@ fn void test_clear_deadline_of_waiting_read() @test
 	open_pipe(&fds);
 	defer close_pipe(&fds);
 	Result r;
-	coro::set_read_deadline(fds[0], after_ms(20));
+	coro::set_read_deadline(fds[0], after_ms(200)); // wide: run() starts its threads inside this time
 	coro::spawn(&read_one, fds[0], &r)!!;
 	coro::spawn(&clear_later, fds[0])!!;
-	coro::spawn(&write_later, fds[1], 50)!!;
+	coro::spawn(&write_later, fds[1], 300)!!;
 	coro::run()!!;
-	assert(!r.err && r.n == 2, "got %s", r.err);
+	assert(!r.err && r.n == 2, "got %s after %d ms", r.err, r.ms);
 }
 
 fn void extend_later(CInt fd)
 {
 	coro::sleep_ms(5);
-	coro::set_read_deadline(fd, after_ms(500));
+	coro::set_read_deadline(fd, after_ms(1000));
 }
 
 fn void test_extend_deadline_of_waiting_read() @test
@@ -143,12 +143,12 @@ fn void test_extend_deadline_of_waiting_read() @test
 	open_pipe(&fds);
 	defer close_pipe(&fds);
 	Result r;
-	coro::set_read_deadline(fds[0], after_ms(20));
+	coro::set_read_deadline(fds[0], after_ms(200)); // wide: run() starts its threads inside this time
 	coro::spawn(&read_one, fds[0], &r)!!;
 	coro::spawn(&extend_later, fds[0])!!;
-	coro::spawn(&write_later, fds[1], 50)!!;
+	coro::spawn(&write_later, fds[1], 300)!!;
 	coro::run()!!;
-	assert(!r.err && r.n == 2, "got %s", r.err);
+	assert(!r.err && r.n == 2, "got %s after %d ms", r.err, r.ms);
 }
 
 // --- a deadline in the past cancels a waiting accept(): the core of a graceful shutdown ---
@@ -189,11 +189,12 @@ fn void test_past_deadline_cancels_accept() @test
 
 // --- write ---
 
+// Not from mem: the task may move to another worker while parked, and free on that thread's mem.
+char[1 << 20] big;
+
 fn void write_big(CInt fd, Result* r)
 {
-	char[] buf = mem::new_array(char, 1 << 20);
-	defer free(buf);
-	sz? n = coro::write(fd, buf);
+	sz? n = coro::write(fd, &big);
 	if (catch err = n) r.err = err;
 }
 

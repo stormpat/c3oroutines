@@ -15,6 +15,16 @@ test-linux:
 	docker build --platform linux/amd64 -t c3oroutines-linux - < Dockerfile
 	docker run --rm --platform linux/amd64 -v "$(CURDIR)":/src c3oroutines-linux
 
+# Runs the tests RUNS times, keeping a log of every bad run in out/stress/. LOAD=load adds CPU load.
+RUNS ?= 100
+OPT ?= -O0
+stress:
+	test/stress.sh $(RUNS) $(OPT) $(LOAD)
+
+stress-linux:
+	docker run --rm --platform linux/amd64 -e COMMIT=$(shell git describe --always --dirty) \
+		-v "$(CURDIR)":/src c3oroutines-linux test/stress.sh $(RUNS) $(OPT) $(LOAD)
+
 # TCP echo server on port 8080; try `nc localhost 8080`.
 echo:
 	c3c compile -O2 $(LIB) examples/echo.c3 -o out/echo
@@ -39,4 +49,4 @@ fmt-check:
 clean:
 	rm -rf build out
 
-.PHONY: test test-x64 test-linux echo examples bench fmt fmt-check clean
+.PHONY: test test-x64 test-linux stress stress-linux echo examples bench fmt fmt-check clean

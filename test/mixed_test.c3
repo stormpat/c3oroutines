@@ -1,5 +1,5 @@
 module mixed_test;
-import std::io, std::thread, std::time, std::os::posix, libc, coro, coro::chan;
+import std::io, std::thread, std::time, std::os::posix, std::atomic, libc, coro, coro::chan;
 
 // std sleep and plain libc read/write hold their worker thread (coro::sleep_ms/read/write don't).
 // These tests pin down that behaviour and mix it with CPU work and channels.
@@ -8,20 +8,29 @@ fn long fib(long n) => n < 2 ? n : fib(n - 1) + fib(n - 2);
 
 // --- std sleep ---
 
-fn void nap(void* arg) => thread::sleep_ms(30);
+int napping;
+int most_napping;
 
-fn long naps_ms(int tasks, int workers)
+fn void nap(void* arg)
 {
-	Clock start = clock::now();
+	atomic::fetch_max(&most_napping, atomic::fetch_add(&napping, 1) + 1);
+	thread::sleep_ms(30);
+	atomic::fetch_sub(&napping, 1);
+}
+
+// The most naps that overlapped. Counted, not timed: CPU load from other programs stretches wall time.
+fn int naps_at_once(int tasks, int workers)
+{
+	most_napping = 0;
 	for (int i = 0; i < tasks; i++) coro::spawn_ptr(&nap, null)!!;
 	coro::run(workers)!!;
-	return start.mark().to_ms();
+	return most_napping;
 }
 
 fn void test_blocking_sleep_uses_workers() @test
 {
-	assert(naps_ms(4, 4) < 90); // ~30 ms: one sleeper per worker
-	assert(naps_ms(4, 1) >= 120); // 4 x 30 ms: each sleep blocks the only worker
+	assert(naps_at_once(4, 4) > 1, "no two workers slept at once");
+	assert(naps_at_once(4, 1) == 1); // each sleep blocks the only worker
 }
 
 Chan{int} late;

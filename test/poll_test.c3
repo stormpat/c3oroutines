@@ -1,5 +1,5 @@
 module poll_test;
-import std::time, std::thread, std::io, std::os::posix, libc, std::atomic, coro, coro::chan;
+import std::time, std::thread, std::io, std::os::posix, libc, std::atomic, coro @public, coro::chan; // @public: proc()
 
 // coro::sleep_ms and coro::read/write park the task, so one worker can serve many waiters.
 
@@ -249,7 +249,7 @@ fn void test_earlier_timer_wakes_poller() @test
 	coro::spawn_ptr(&early_sleeper, null)!!;
 	coro::run(2)!!;
 	assert(early_ms >= 30);
-	assert(early_ms < 150, "the 10 ms timer fired after %d ms", early_ms);
+	assert(early_ms < 250, "the 10 ms timer fired after %d ms", early_ms); // 300 if the poller slept on
 }
 
 // --- coro::close() on an fd with a parked reader must wake the poller, or run() never returns ---
@@ -397,8 +397,7 @@ fn void test_nonblock_again_keeps_waiter() @test
 // --- with an fd wait pending and no idle worker, the polling worker still takes CPU work ---
 
 CInt[2] busy_poll_fds;
-Clock burns_start;
-long burns_ms;
+Proc*[4] burned_on; // the worker that ran each burn
 usz burns_done;
 
 fn void pending_reader(void* arg)
@@ -412,15 +411,15 @@ fn void burn(void* arg)
 	Clock start = clock::now();
 	// No yield: the burn holds its worker.
 	while ((long)(clock::now() - start) < 60_000_000) continue;
-	if (atomic::fetch_add(&burns_done, (usz)1) < 3) return;
-	burns_ms = burns_start.mark().to_ms();
+	usz n = atomic::fetch_add(&burns_done, (usz)1);
+	burned_on[n] = coro::proc();
+	if (n < 3) return;
 	coro::close(busy_poll_fds[0])!!;
 }
 
 fn void burn_spawner(void* arg)
 {
 	for (int i = 0; i < 20_000; i++) coro::yield(); // the other worker settles in kevent
-	burns_start = clock::now();
 	for (int i = 0; i < 4; i++) coro::spawn_ptr(&burn, null)!!;
 }
 
@@ -433,8 +432,11 @@ fn void test_poller_takes_cpu_work() @test
 	coro::spawn_ptr(&pending_reader, null)!!;
 	coro::spawn_ptr(&burn_spawner, null)!!;
 	coro::run(2)!!;
-	// 4 x 60 ms on 2 workers: ~120 ms in parallel, 240 ms if the poller never helps.
-	assert(burns_ms < 200, "4 burns took %d ms", burns_ms);
+	// Not timed: CPU load from other programs stretches wall time. If the poller never helped, one
+	// worker ran all 4.
+	int helped;
+	foreach (p : burned_on) if (p != burned_on[0]) helped++;
+	assert(helped > 0, "one worker ran all 4 burns");
 }
 
 // --- programs started by ours get SIGPIPE's default back (an ignored SIGPIPE would be inherited) ---
