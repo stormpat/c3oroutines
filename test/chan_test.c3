@@ -76,3 +76,10 @@ fn void test_deadlock_detected() @test
 	ch.close(); // wakes the parked consumer, which then finishes
 	coro::run()!!;
 }
+
+// A capacity whose buffer size wraps around fails instead of allocating a few bytes.
+fn void test_huge_capacity_fails() @test
+{
+	Chan{long} big;
+	assert(@catch(big.init(((sz)1 << 61) + 1)) == mem::OUT_OF_MEMORY);
+}

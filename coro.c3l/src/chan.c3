@@ -100,6 +100,7 @@ struct ChanCore
 
 fn void? ChanCore.init(&self, sz size, sz cap)
 {
+	if (size && cap > sz::max / size) return mem::OUT_OF_MEMORY~; // size * cap would wrap to a small buffer
 	*self = { .size = size, .cap = cap };
 	self.lock.init()!;
 	if (cap) self.buf = mem::calloc(size * cap);
