@@ -116,6 +116,7 @@ fn void? nonblock(Fd fd)
 	sched_lock.lock();
 	defer sched_lock.unlock();
 	register(fd)!;
+	*desc(fd) = { ...*desc(fd), .read_at = (Clock)0, .write_at = (Clock)0 };
 }
 
 <*
@@ -148,13 +149,14 @@ fn void? close(Fd fd)
 }
 
 // Starts watching fd, forgetting stale edges left by an earlier fd with the same number.
-// Waiters stay: coro::close() clears them, so a live waiter means fd is still the same one.
+// Waiters stay: coro::close() clears them, so a live waiter means fd is still the same one. Deadlines
+// stay too: one set before wait_fd() registers an fd made non-blocking elsewhere is the caller's.
 // Called with sched_lock held.
 fn void? register(Fd fd) @private
 {
 	if (poll_register(fd)) return io::UNKNOWN_ERROR~;
 	PollDesc* d = desc(fd);
-	*d = { .reader = d.reader, .writer = d.writer, .registered = true };
+	*d = { .reader = d.reader, .writer = d.writer, .read_at = d.read_at, .write_at = d.write_at, .registered = true };
 }
 
 fn PollDesc* desc(Fd fd) @private

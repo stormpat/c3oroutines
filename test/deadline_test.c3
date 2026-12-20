@@ -257,3 +257,17 @@ fn void test_deadlines_race_data() @test
 	assert(raced_ok + raced_late == PAIRS);
 	assert(@atomic_load(coro::timer_count) == 0);
 }
+
+// An fd made non-blocking without nonblock(): the first read registers it, keeping the deadline.
+fn void test_deadline_before_implicit_register() @test
+{
+	CInt[2] fds;
+	assert(posix::pipe(&fds) == 0);
+	defer close_pipe(&fds);
+	foreach (fd : fds) assert(coro::set_nonblock(fd) == 0); // as fcntl() would, without registering
+	Result r;
+	coro::set_read_deadline(fds[0], after_ms(20));
+	coro::spawn(&read_one, fds[0], &r)!!;
+	coro::run()!!;
+	assert(r.err == coro::TIMEOUT, "got %s", r.err);
+}
