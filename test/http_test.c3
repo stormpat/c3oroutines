@@ -20,11 +20,9 @@ fn void Client.connect(&self, int port) => self.fd = coro::connect("127.0.0.1", 
 
 fn void Client.post(&self, String path, String body)
 {
-	char[512] req;
-	coro::write(
-		self.fd,
-		io::bprintf(&req, "POST %s HTTP/1.1\r\nContent-Length: %d\r\n\r\n%s", path, body.len, body)!!
-	)!!;
+	char[128] head;
+	coro::write(self.fd, io::bprintf(&head, "POST %s HTTP/1.1\r\nContent-Length: %d\r\n\r\n", path, body.len)!!)!!;
+	coro::write(self.fd, body)!!;
 }
 
 // Reads the next response and returns its status, 0 once the server has closed the connection.
@@ -167,6 +165,48 @@ fn void test_bad_requests() @test
 		assert(b.status == { 400, 400, 413, 431, 404 }, "statuses %s", b.status);
 		// All but the 404 close; that one is closed by the idle deadline instead.
 		assert(b.closed == { true, true, true, true, true });
+	};
+}
+
+struct Deep
+{
+	httpd::Server* s;
+	int port;
+	String[2] bodies;
+	int[2] status;
+}
+
+fn void deep_client(Deep* d)
+{
+	defer d.s.stop();
+	foreach (i, body : d.bodies)
+	{
+		Client c;
+		c.connect(d.port);
+		defer (void)coro::close(c.fd);
+		c.post("/json", body);
+		d.status[i] = c.response();
+	}
+}
+
+// Nesting is what the parser keeps on the task stack, not size. Deeper than Order goes, it either skips
+// the value (an unknown key) or refuses it (a known one); neither recurses.
+fn void test_deeply_nested_json() @test
+{
+	@with_server(time::sec(10) ; httpd::Server* s)
+	{
+		const DEPTH = 3900; // as deep as fits the server's 8 KB buffer
+		char[] nest = mem::new_array(char, 2 * DEPTH);
+		defer free(nest);
+		nest[:DEPTH] = '[';
+		nest[DEPTH..] = ']';
+		Deep d = { .s = s, .port = s.listener.local_port()!! };
+		d.bodies[0] = string::format(mem, `{"id":1,"extra":%s}`, (String)nest);
+		d.bodies[1] = string::format(mem, `{"id":1,"items":%s}`, (String)nest);
+		defer foreach (b : d.bodies) b.free(mem);
+		coro::spawn(&deep_client, &d)!!;
+		coro::run(2)!!;
+		assert(d.status == { 200, 400 }, "statuses %s", d.status);
 	};
 }
 
