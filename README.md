@@ -9,20 +9,20 @@ import std::io, coro, coro::chan;
 
 fn void square(int n, Chan{int}* results)
 {
-	coro::sleep_ms(10); // parks this task, not the thread
-	results.send(n * n);
+    coro::sleep_ms(10); // parks this task, not the thread
+    results.send(n * n);
 }
 
 fn void main()
 {
-	Chan{int} results;
-	results.init(10)!!;
-	defer results.free();
-	for (int n = 1; n <= 10; n++) coro::spawn(&square, n, &results)!!; // like Go's `go square(n, results)`
-	coro::run()!!; // one worker per CPU, returns when every task is done
-	int sum;
-	for (int i = 0; i < 10; i++) sum += results.recv()!!; // all 10 wait in the buffer
-	io::printfn("sum %d", sum); // 385
+    Chan{int} results;
+    results.init(10)!!;
+    defer results.free();
+    for (int n = 1; n <= 10; n++) coro::spawn(&square, n, &results)!!; // like Go's `go square(n, results)`
+    coro::run()!!; // one worker per CPU, returns when every task is done
+    int sum;
+    for (int i = 0; i < 10; i++) sum += results.recv()!!; // all 10 wait in the buffer
+    io::printfn("sum %d", sum); // 385
 }
 ```
 
@@ -129,9 +129,9 @@ A big local, then formatting: 30 KB plus the formatter's 40 KB overflows the 64 
 ```c3
 fn void handler()
 {
-	char[30 * 1024] buf; // put it on the heap: mem::new_array(char, 30 * 1024)
-	buf[0] = 'x';
-	io::printfn("first byte %c", buf[0]); // coro: task stack overflow; give spawn_ptr() a bigger stack_size
+    char[30 * 1024] buf; // put it on the heap: mem::new_array(char, 30 * 1024)
+    buf[0] = 'x';
+    io::printfn("first byte %c", buf[0]); // coro: task stack overflow; give spawn_ptr() a bigger stack_size
 }
 ```
 
@@ -140,10 +140,10 @@ Formatting at every level of a recursion: the levels add up, and the formatter c
 ```c3
 fn void deep(int n)
 {
-	char[2048] scratch;
-	scratch[0] = (char)n;
-	if (n > 0) deep(n - 1);
-	io::printfn("level %d %d", n, scratch[0]); // overflows from n = 11; use spawn_ptr() with a bigger stack
+    char[2048] scratch;
+    scratch[0] = (char)n;
+    if (n > 0) deep(n - 1);
+    io::printfn("level %d %d", n, scratch[0]); // overflows from n = 11; use spawn_ptr() with a bigger stack
 }
 ```
 
@@ -154,8 +154,8 @@ fn void read_later(int* p) => io::printfn("got %d", *p); // got 1588866478
 
 fn void start_worker()
 {
-	int answer = 42;
-	coro::spawn(&read_later, &answer)!!; // copies the pointer; pass answer itself to an int parameter
+    int answer = 42;
+    coro::spawn(&read_later, &answer)!!; // copies the pointer; pass answer itself to an int parameter
 } // answer is gone here, before run() starts the task
 ```
 
@@ -165,12 +165,12 @@ worker.
 ```c3
 fn void pooled(String name)
 {
-	@pool()
-	{
-		String s = string::tformat("%s's string", name);
-		coro::sleep_ms(10); // parks inside the pool; allocate s with mem instead
-		io::printfn("%s sees: %s", name, s); // A sees: A's string, then B sees: ����������
-	};
+    @pool()
+    {
+        String s = string::tformat("%s's string", name);
+        coro::sleep_ms(10); // parks inside the pool; allocate s with mem instead
+        io::printfn("%s sees: %s", name, s); // A sees: A's string, then B sees: ����������
+    };
 }
 ```
 

@@ -44,14 +44,14 @@ spawned by a task starts on that task's worker, or is stolen by an idle one.
 ```c3
 fn void greet(String name, int times)
 {
-	for (int i = 0; i < times; i++) io::printfn("hello %s", name);
+    for (int i = 0; i < times; i++) io::printfn("hello %s", name);
 }
 
 fn void main()
 {
-	coro::spawn(&greet, "Ada", 2)!!;
-	coro::spawn(&greet, "Linus", 1)!!;
-	coro::run()!!;
+    coro::spawn(&greet, "Ada", 2)!!;
+    coro::spawn(&greet, "Linus", 1)!!;
+    coro::run()!!;
 }
 ```
 
@@ -77,24 +77,24 @@ size. Nothing is copied: `arg` is passed as it is.
 ```c3
 struct Job
 {
-	int id;
-	long sum;
+    int id;
+    long sum;
 }
 
 fn void crunch(void* arg)
 {
-	Job* job = arg;
-	char[32 * 1024] scratch; // with io::printfn's 40 KB on top, too much for the default 64 KB stack
-	foreach (i, &c : scratch) *c = (char)i;
-	foreach (c : scratch) job.sum += c;
-	io::printfn("job %d: %d", job.id, job.sum);
+    Job* job = arg;
+    char[32 * 1024] scratch; // with io::printfn's 40 KB on top, too much for the default 64 KB stack
+    foreach (i, &c : scratch) *c = (char)i;
+    foreach (c : scratch) job.sum += c;
+    io::printfn("job %d: %d", job.id, job.sum);
 }
 
 fn void main()
 {
-	Job job = { .id = 1 };
-	coro::spawn_ptr(&crunch, &job, 256 * 1024)!!;
-	coro::run()!!; // job outlives the task: run() returns after it
+    Job job = { .id = 1 };
+    coro::spawn_ptr(&crunch, &job, 256 * 1024)!!;
+    coro::run()!!; // job outlives the task: run() returns after it
 }
 ```
 
@@ -121,18 +121,18 @@ The tasks stay parked: wake one and call `run()` again.
 ```c3
 fn void waiter(Chan{int}* never)
 {
-	if (catch err = never.recv()) io::printfn("waiter woke up: %s", err);
+    if (catch err = never.recv()) io::printfn("waiter woke up: %s", err);
 }
 
 fn void main()
 {
-	Chan{int} never;
-	never.init()!!;
-	defer never.free();
-	coro::spawn(&waiter, &never)!!;
-	if (catch err = coro::run()) io::printfn("run() returned %s", err); // DEADLOCK: nobody sends
-	never.close(); // wakes the waiter with CHANNEL_CLOSED
-	coro::run()!!;
+    Chan{int} never;
+    never.init()!!;
+    defer never.free();
+    coro::spawn(&waiter, &never)!!;
+    if (catch err = coro::run()) io::printfn("run() returned %s", err); // DEADLOCK: nobody sends
+    never.close(); // wakes the waiter with CHANNEL_CLOSED
+    coro::run()!!;
 }
 ```
 
@@ -156,11 +156,11 @@ In a task: lets the other tasks run, and puts this one at the back of its worker
 ```c3
 fn void crunch(long* total)
 {
-	for (long i = 0; i < 10_000_000; i++)
-	{
-		*total += i;
-		if (i % 100_000 == 0) coro::yield(); // let the other tasks on this worker run
-	}
+    for (long i = 0; i < 10_000_000; i++)
+    {
+        *total += i;
+        if (i % 100_000 == 0) coro::yield(); // let the other tasks on this worker run
+    }
 }
 ```
 
@@ -180,11 +180,11 @@ Parks the task for at least `ms` milliseconds. Outside a task it sleeps the call
 ```c3
 fn void ticker()
 {
-	for (int i = 0; i < 3; i++)
-	{
-		io::printn("tick");
-		coro::sleep_ms(100); // the worker runs other tasks meanwhile
-	}
+    for (int i = 0; i < 3; i++)
+    {
+        io::printn("tick");
+        coro::sleep_ms(100); // the worker runs other tasks meanwhile
+    }
 }
 ```
 
@@ -207,30 +207,30 @@ the process exits.
 ```c3
 struct Load
 {
-	String path;
-	char[] data;
-	fault err;
+    String path;
+    char[] data;
+    fault err;
 }
 
 fn void load_file(void* arg)
 {
-	Load* l = arg;
-	char[]? data = file::load(mem, l.path);
-	if (catch err = data)
-	{
-		l.err = err;
-		return;
-	}
-	l.data = data;
+    Load* l = arg;
+    char[]? data = file::load(mem, l.path);
+    if (catch err = data)
+    {
+        l.err = err;
+        return;
+    }
+    l.data = data;
 }
 
 fn void handler()
 {
-	Load l = { .path = "config.json" };
-	coro::blocking(&load_file, &l); // a local is fine: blocking() returns after load_file()
-	if (l.err) return;
-	defer free(l.data);
-	io::printfn("%d bytes", l.data.len);
+    Load l = { .path = "config.json" };
+    coro::blocking(&load_file, &l); // a local is fine: blocking() returns after load_file()
+    if (l.err) return;
+    defer free(l.data);
+    io::printfn("%d bytes", l.data.len);
 }
 ```
 
@@ -261,9 +261,9 @@ capacity, up to that many values wait in the buffer without a receiver.
 ```c3
 fn void main()
 {
-	Chan{String} jobs;
-	jobs.init(16)!!; // up to 16 values wait without a receiver
-	defer jobs.free();
+    Chan{String} jobs;
+    jobs.init(16)!!; // up to 16 values wait without a receiver
+    defer jobs.free();
 }
 ```
 
@@ -294,8 +294,8 @@ Sends `value`. Parks while there is no waiting receiver and no room in the buffe
 ```c3
 fn void producer(Chan{int}* ch)
 {
-	for (int i = 0; i < 3; i++) ch.send(i);
-	ch.close(); // tells the receiver there is no more
+    for (int i = 0; i < 3; i++) ch.send(i);
+    ch.close(); // tells the receiver there is no more
 }
 ```
 
@@ -318,7 +318,7 @@ the channel is closed and drained, so a loop reads until the sender closes it:
 ```c3
 fn void consumer(Chan{int}* ch)
 {
-	while (try v = ch.recv()) io::printfn("got %d", v);
+    while (try v = ch.recv()) io::printfn("got %d", v);
 }
 ```
 
@@ -340,17 +340,17 @@ wait at all, so it also works outside a task; below 0 waits forever.
 ```c3
 fn void watch(Chan{int}* events)
 {
-	while (true)
-	{
-		int? ev = events.recv_timeout(1000);
-		if (try ev)
-		{
-			io::printfn("event %d", ev);
-			continue;
-		}
-		if (@catch(ev) != coro::TIMEOUT) return; // closed
-		io::printn("quiet for 1 s");
-	}
+    while (true)
+    {
+        int? ev = events.recv_timeout(1000);
+        if (try ev)
+        {
+            io::printfn("event %d", ev);
+            continue;
+        }
+        if (@catch(ev) != coro::TIMEOUT) return; // closed
+        io::printn("quiet for 1 s");
+    }
 }
 ```
 
@@ -367,14 +367,14 @@ Go's "done" channel:
 ```c3
 fn void worker(int id, Chan{int}* done)
 {
-	(void)done.recv(); // returns CHANNEL_CLOSED once stop() closes it
-	io::printfn("worker %d stops", id);
+    (void)done.recv(); // returns CHANNEL_CLOSED once stop() closes it
+    io::printfn("worker %d stops", id);
 }
 
 fn void stop(Chan{int}* done)
 {
-	coro::sleep_ms(100);
-	done.close();
+    coro::sleep_ms(100);
+    done.close();
 }
 ```
 
@@ -395,7 +395,7 @@ it to false when the channel was closed (and `*value` to zero) and to true other
 ```c3
 fn void try_send(Chan{int}* ch, int v)
 {
-	if (catch coro::select_timeout(0, ch.send_case(&v))) io::printfn("full, dropped %d", v);
+    if (catch coro::select_timeout(0, ch.send_case(&v))) io::printfn("full, dropped %d", v);
 }
 ```
 
@@ -415,20 +415,20 @@ When several are ready, they take turns. A receive case on a closed channel comp
 ```c3
 fn void route(Chan{int}* nums, Chan{String}* words)
 {
-	while (true)
-	{
-		int n;
-		String w;
-		bool open;
-		switch (coro::select(nums.recv_case(&n, &open), words.recv_case(&w)))
-		{
-			case 0:
-				if (!open) return; // nums closed
-				io::printfn("number %d", n);
-			case 1:
-				io::printfn("word %s", w);
-		}
-	}
+    while (true)
+    {
+        int n;
+        String w;
+        bool open;
+        switch (coro::select(nums.recv_case(&n, &open), words.recv_case(&w)))
+        {
+            case 0:
+                if (!open) return; // nums closed
+                io::printfn("number %d", n);
+            case 1:
+                io::printfn("word %s", w);
+        }
+    }
 }
 ```
 
@@ -451,10 +451,10 @@ doesn't wait, like Go's `default` case, and also works outside a task; below 0 w
 ```c3
 fn void poll_both(Chan{int}* nums, Chan{String}* words)
 {
-	int n;
-	String w;
-	sz? i = coro::select_timeout(100, nums.recv_case(&n), words.recv_case(&w));
-	if (catch i) io::printn("nothing for 100 ms");
+    int n;
+    String w;
+    sz? i = coro::select_timeout(100, nums.recv_case(&n), words.recv_case(&w));
+    if (catch i) io::printn("nothing for 100 ms");
 }
 ```
 
@@ -487,27 +487,27 @@ parks, and any task may unlock it, not only the one that locked it.
 ```c3
 struct Account
 {
-	Lock lock;
-	long balance;
+    Lock lock;
+    long balance;
 }
 
 fn void deposit(Account* a, long amount)
 {
-	a.lock.lock();
-	defer a.lock.unlock();
-	long b = a.balance;
-	coro::sleep_ms(1); // parks while holding the lock: fine with coro::Lock
-	a.balance = b + amount;
+    a.lock.lock();
+    defer a.lock.unlock();
+    long b = a.balance;
+    coro::sleep_ms(1); // parks while holding the lock: fine with coro::Lock
+    a.balance = b + amount;
 }
 
 fn void main()
 {
-	Account a;
-	a.lock.init()!!;
-	defer a.lock.destroy();
-	for (int i = 0; i < 10; i++) coro::spawn(&deposit, &a, 100)!!;
-	coro::run()!!;
-	io::printfn("balance %d", a.balance); // 1000
+    Account a;
+    a.lock.init()!!;
+    defer a.lock.destroy();
+    for (int i = 0; i < 10; i++) coro::spawn(&deposit, &a, 100)!!;
+    coro::run()!!;
+    io::printfn("balance %d", a.balance); // 1000
 }
 ```
 
@@ -541,22 +541,22 @@ parks until the count is back at 0, then wakes every waiter.
 ```c3
 fn void fetch(int id, WaitGroup* wg)
 {
-	defer wg.done();
-	coro::sleep_ms(10 * (long)id);
+    defer wg.done();
+    coro::sleep_ms(10 * (long)id);
 }
 
 fn void gather()
 {
-	WaitGroup wg;
-	wg.init()!!;
-	defer wg.destroy();
-	for (int i = 1; i <= 3; i++)
-	{
-		wg.add();
-		coro::spawn(&fetch, i, &wg)!!;
-	}
-	wg.wait(); // wg outlives the fetch tasks: gather() waits for them here
-	io::printn("all fetched");
+    WaitGroup wg;
+    wg.init()!!;
+    defer wg.destroy();
+    for (int i = 1; i <= 3; i++)
+    {
+        wg.add();
+        coro::spawn(&fetch, i, &wg)!!;
+    }
+    wg.wait(); // wg outlives the fetch tasks: gather() waits for them here
+    io::printn("all fetched");
 }
 ```
 
@@ -583,13 +583,13 @@ task. `listen()`, `accept()` and `connect()` do this for their sockets already.
 ```c3
 fn void main()
 {
-	CInt[2] fds;
-	if (posix::pipe(&fds)) return;
-	coro::nonblock(fds[0])!!;
-	coro::nonblock(fds[1])!!;
-	// ... spawn tasks that read fds[0] and write fds[1], then run() ...
-	(void)coro::close(fds[0]);
-	(void)coro::close(fds[1]);
+    CInt[2] fds;
+    if (posix::pipe(&fds)) return;
+    coro::nonblock(fds[0])!!;
+    coro::nonblock(fds[1])!!;
+    // ... spawn tasks that read fds[0] and write fds[1], then run() ...
+    (void)coro::close(fds[0]);
+    (void)coro::close(fds[1]);
 }
 ```
 
@@ -611,14 +611,14 @@ read; 0 means end of file.
 ```c3
 fn void reader(CInt fd)
 {
-	char[64] buf;
-	while (true)
-	{
-		sz? n = coro::read(fd, &buf);
-		if (catch n) return;
-		if (!n) return; // the writer closed its end
-		io::printfn("read %s", (String)buf[:n]);
-	}
+    char[64] buf;
+    while (true)
+    {
+        sz? n = coro::read(fd, &buf);
+        if (catch n) return;
+        if (!n) return; // the writer closed its end
+        io::printfn("read %s", (String)buf[:n]);
+    }
 }
 ```
 
@@ -640,8 +640,8 @@ Writes all of `buf`, parking whenever a non-blocking fd is full, and returns `bu
 ```c3
 fn void writer(CInt fd)
 {
-	foreach (word : (String[]) { "one", "two", "three" }) coro::write(fd, word)!!;
-	(void)coro::close(fd);
+    foreach (word : (String[]) { "one", "two", "three" }) coro::write(fd, word)!!;
+    (void)coro::close(fd);
 }
 ```
 
@@ -664,8 +664,8 @@ Closes `fd` and drops the poller's state for it. Tasks still waiting on it wake,
 ```c3
 fn void serve_one(TcpSocket conn)
 {
-	defer (void)coro::close(conn.sock);
-	coro::write(conn.sock, "hello\n")!!;
+    defer (void)coro::close(conn.sock);
+    coro::write(conn.sock, "hello\n")!!;
 }
 ```
 
@@ -696,16 +696,16 @@ another task cancels it, for example to stop an `accept()` loop on shutdown.
 ```c3
 fn void handle(TcpSocket conn)
 {
-	defer (void)coro::close(conn.sock);
-	char[512] buf;
-	coro::set_read_deadline(conn.sock, clock::now() + time::sec(5));
-	sz? n = coro::read(conn.sock, &buf); // coro::TIMEOUT after 5 s without data
-	if (catch err = n) io::printfn("read: %s", err);
+    defer (void)coro::close(conn.sock);
+    char[512] buf;
+    coro::set_read_deadline(conn.sock, clock::now() + time::sec(5));
+    sz? n = coro::read(conn.sock, &buf); // coro::TIMEOUT after 5 s without data
+    if (catch err = n) io::printfn("read: %s", err);
 }
 
 fn void stop_accepting(TcpServerSocket* server)
 {
-	coro::set_read_deadline(server.sock, clock::now()); // accept() in another task returns TIMEOUT now
+    coro::set_read_deadline(server.sock, clock::now()); // accept() in another task returns TIMEOUT now
 }
 ```
 
@@ -731,9 +731,9 @@ Listens on `host:port`, with `SO_REUSEADDR`. Port 0 picks a free port; std's `lo
 ```c3
 fn void main()
 {
-	TcpServerSocket server = coro::listen("127.0.0.1", 0)!!;
-	defer (void)coro::close(server.sock);
-	io::printfn("listening on %d", server.local_port()!!);
+    TcpServerSocket server = coro::listen("127.0.0.1", 0)!!;
+    defer (void)coro::close(server.sock);
+    io::printfn("listening on %d", server.local_port()!!);
 }
 ```
 
@@ -751,23 +751,23 @@ Waits for the next connection, parking the task while none is pending, and retur
 ```c3
 fn void echo(TcpSocket conn)
 {
-	defer (void)coro::close(conn.sock);
-	char[512] buf;
-	while (true)
-	{
-		sz n = coro::read(conn.sock, &buf) ?? 0;
-		if (!n || @catch(coro::write(conn.sock, buf[:n]))) return;
-	}
+    defer (void)coro::close(conn.sock);
+    char[512] buf;
+    while (true)
+    {
+        sz n = coro::read(conn.sock, &buf) ?? 0;
+        if (!n || @catch(coro::write(conn.sock, buf[:n]))) return;
+    }
 }
 
 fn void accept_loop(TcpServerSocket* server)
 {
-	while (true)
-	{
-		TcpSocket? conn = coro::accept(server);
-		if (catch conn) return; // a read deadline on server stops the loop
-		coro::spawn(&echo, conn)!!;
-	}
+    while (true)
+    {
+        TcpSocket? conn = coro::accept(server);
+        if (catch conn) return; // a read deadline on server stops the loop
+        coro::spawn(&echo, conn)!!;
+    }
 }
 ```
 
@@ -788,9 +788,9 @@ pool thread, as with `blocking()`, so they don't hold a worker.
 ```c3
 fn void client(int port)
 {
-	TcpSocket sock = coro::connect("127.0.0.1", port)!!;
-	defer (void)coro::close(sock.sock);
-	coro::write(sock.sock, "ping")!!;
+    TcpSocket sock = coro::connect("127.0.0.1", port)!!;
+    defer (void)coro::close(sock.sock);
+    coro::write(sock.sock, "ping")!!;
 }
 ```
 
@@ -814,9 +814,9 @@ next call. A signal that comes while no task waits is kept for the next call.
 ```c3
 fn void stop_on_signal(TcpServerSocket* server)
 {
-	CInt sig = coro::wait_signal(libc::SIGINT, libc::SIGTERM)!!;
-	io::printfn("signal %d, stopping", sig);
-	coro::set_read_deadline(server.sock, clock::now()); // ends the accept loop
+    CInt sig = coro::wait_signal(libc::SIGINT, libc::SIGTERM)!!;
+    io::printfn("signal %d, stopping", sig);
+    coro::set_read_deadline(server.sock, clock::now()); // ends the accept loop
 }
 ```
 
@@ -849,38 +849,38 @@ runs until the first `resume()`.
 ```c3
 struct Fib
 {
-	int count;
-	long value; // the generator's output
+    int count;
+    long value; // the generator's output
 }
 
 fn void fibonacci(void* arg)
 {
-	Fib* fib = arg;
-	long a = 0;
-	long b = 1;
-	for (int i = 0; i < fib.count; i++)
-	{
-		fib.value = a;
-		coro::yield();
-		long next = a + b;
-		a = b;
-		b = next;
-	}
+    Fib* fib = arg;
+    long a = 0;
+    long b = 1;
+    for (int i = 0; i < fib.count; i++)
+    {
+        fib.value = a;
+        coro::yield();
+        long next = a + b;
+        a = b;
+        b = next;
+    }
 }
 
 fn void main()
 {
-	Fib fib = { .count = 10 };
-	Coro gen;
-	gen.init(&fibonacci, &fib)!!;
-	defer gen.free();
-	while (true)
-	{
-		gen.resume();
-		if (gen.is_done()) break;
-		io::printf("%d ", fib.value); // 0 1 1 2 3 5 8 13 21 34
-	}
-	io::printn();
+    Fib fib = { .count = 10 };
+    Coro gen;
+    gen.init(&fibonacci, &fib)!!;
+    defer gen.free();
+    while (true)
+    {
+        gen.resume();
+        if (gen.is_done()) break;
+        io::printf("%d ", fib.value); // 0 1 1 2 3 5 8 13 21 34
+    }
+    io::printn();
 }
 ```
 
@@ -902,17 +902,17 @@ at afterwards (`examples/custom_stack.c3` measures how deep a coroutine went thi
 ```c3
 fn void count(void* arg)
 {
-	int* n = arg;
-	for (*n = 0; *n < 3; (*n)++) coro::yield();
+    int* n = arg;
+    for (*n = 0; *n < 3; (*n)++) coro::yield();
 }
 
 fn void main()
 {
-	char[16 * 1024] stack; // no printing in count(): formatting needs about 40 KB
-	int n;
-	Coro c;
-	c.init_on(&count, &n, &stack);
-	for (c.resume(); !c.is_done(); c.resume()) io::printfn("n = %d", n); // n = 0, 1, 2
+    char[16 * 1024] stack; // no printing in count(): formatting needs about 40 KB
+    int n;
+    Coro c;
+    c.init_on(&count, &n, &stack);
+    for (c.resume(); !c.is_done(); c.resume()) io::printfn("n = %d", n); // n = 0, 1, 2
 }
 ```
 
@@ -970,7 +970,7 @@ The coroutine running on this thread, raw or task, or null outside any.
 ```c3
 fn void where()
 {
-	io::printn(coro::current() ? "in a coroutine" : "on a plain thread");
+    io::printn(coro::current() ? "in a coroutine" : "on a plain thread");
 }
 ```
 
