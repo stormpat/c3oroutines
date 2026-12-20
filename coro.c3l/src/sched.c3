@@ -291,8 +291,7 @@ fn void? spawn_ptr(CoroFn func, void* arg, sz stack_size = DEFAULT_STACK_SIZE)
 *>
 fn void? run(int workers = 0)
 {
-	if (@atomic_load(running)) abort("run() called while run() is running");
-	@atomic_store(running, true);
+	if (mem::compare_exchange(&running, false, true)) abort("run() called while run() is running");
 	defer @atomic_store(running, false);
 	if (workers <= 0) workers = os::num_cpu();
 	runs++;
