@@ -72,8 +72,8 @@ fn void sleep_ms(long ms)
 // Wakes the current task in ms milliseconds. Called with p.lock held, p = proc().
 fn void add_timer(Proc* p, long ms) @private
 {
-	// ~31 years: far below where ms to ns overflows, so a huge value can't wrap into the past.
-	add_timer_at(p, current(), clock::now() + time::ms(min(ms, 1_000_000_000_000)));
+	// ~31 years: far below where ms to ns overflows, so a huge value can't wrap into the past or future.
+	add_timer_at(p, current(), clock::now() + time::ms(min(max(ms, 0), 1_000_000_000_000)));
 }
 
 // Wakes c at at. Called with p.lock held.

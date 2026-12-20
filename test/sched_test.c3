@@ -163,3 +163,14 @@ fn void test_raw_coro_inside_task_sleeps() @test
 	coro::run(1)!!;
 	assert(raw_naps == 2);
 }
+
+fn void sleep_past() => coro::sleep_ms(-10_000_000_000_000);
+
+// A huge negative sleep returns at once, as in Go, instead of wrapping into the far future.
+fn void test_negative_sleep_returns() @test
+{
+	coro::spawn(&sleep_past)!!;
+	Clock start = clock::now();
+	coro::run(1)!!;
+	assert(start.mark().to_ms() < 1000);
+}
