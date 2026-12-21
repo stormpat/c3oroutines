@@ -202,7 +202,11 @@ fn sz? read(Fd fd, char[] buf)
 	while (true)
 	{
 		sz n = libc::read(fd, buf.ptr, buf.len);
-		if (n >= 0) return n;
+		if (n >= 0)
+		{
+			check(); // data was ready, so it didn't park: a read loop could hold the worker forever
+			return n;
+		}
 		wait_fd(fd, false)!;
 	}
 }
@@ -224,6 +228,7 @@ fn sz? write(Fd fd, char[] buf)
 		}
 		done += n;
 	}
+	check();
 	return done;
 }
 

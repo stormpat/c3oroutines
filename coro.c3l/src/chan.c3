@@ -253,11 +253,14 @@ fn sz? select_timeout(long ms, Case ...cases)
 		k.closed = false;
 		if (!k.ch.try_case(k)) continue;
 		unlock_all(cases);
-		return done(cases, k);
+		sz won = done(cases, k);
+		check(); // it didn't park: a loop of such calls could hold the worker forever
+		return won;
 	}
 	if (!ms)
 	{
 		unlock_all(cases);
+		check();
 		return TIMEOUT~;
 	}
 	if (!in_task()) abort("a channel operation would block outside a task");

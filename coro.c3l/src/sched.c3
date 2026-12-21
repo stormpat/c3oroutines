@@ -74,6 +74,10 @@ struct Proc @private
 	// Owner only, no lock: free default-size stacks; see Coro.free().
 	VirtualMemory[LOCAL_STACKS] stacks;
 	int stack_count;
+	uint ticks; // atomic, written by the owner only: bumped before and after each resume, so odd while a task runs
+	bool preempt; // atomic: the watchdog asks the running task to yield at its next check()
+	uint seen; // watchdog only: ticks at its last look
+	int same; // watchdog only: looks in a row that found the same task running
 }
 
 fn void Proc.push(&self, Coro* c)
@@ -334,9 +338,12 @@ fn void? run(int workers = 0)
 	}
 	active = (usz)started + 1;
 	sched_lock.unlock();
+	Thread watch;
+	bool watching = start_watchdog(&watch);
 
 	worker(&procs[0]);
 	foreach (t : threads[:started]) (void)t.join();
+	if (watching) stop_watchdog(watch);
 	drop_fd_timers();
 	foreach (&p : procs) p.flush_stacks();
 	trim_stacks();
@@ -384,7 +391,10 @@ fn int worker(void* arg) @private
 		if (!c) c = find_work(me);
 		if (!c) return 0;
 
+		@atomic_store(me.preempt, false, RELAXED);
+		@atomic_store(me.ticks, me.ticks + 1, RELAXED);
 		c.resume();
+		@atomic_store(me.ticks, me.ticks + 1, RELAXED);
 		bool done = c.done;
 		Mutex* lock = c.park_lock;
 		if (lock)

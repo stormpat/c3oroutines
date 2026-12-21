@@ -35,6 +35,7 @@ fn TcpSocket? accept(TcpServerSocket* server)
 				(void)sock.close();
 				return err~;
 			}
+			check(); // a connection was waiting, so it didn't park: an accept loop could hold the worker
 			return sock;
 		}
 		if (libc::errno() == CONN_ABORTED) continue; // a client gave up before we took it; Go retries too

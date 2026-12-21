@@ -17,7 +17,7 @@ The examples also use std modules (`std::time`, `std::os::posix`, `libc`, ...) w
 
 | Group | Calls |
 |---|---|
-| [Tasks](#tasks) | `spawn`, `spawn_ptr`, `run`, `yield`, `sleep_ms`, `blocking` |
+| [Tasks](#tasks) | `spawn`, `spawn_ptr`, `run`, `yield`, `check`, `sleep_ms`, `blocking` |
 | [Channels](#channels) | `Chan{T}`: `init`, `send`, `recv`, `recv_timeout`, `close`, `free`, `send_case`, `recv_case`; `select`, `select_timeout` |
 | [Lock and WaitGroup](#lock-and-waitgroup) | `Lock`: `init`, `lock`, `unlock`, `destroy`; `WaitGroup`: `init`, `add`, `done`, `wait`, `destroy` |
 | [fd I/O](#fd-io) | `nonblock`, `read`, `write`, `close`, `set_read_deadline`, `set_write_deadline`, `set_deadline` |
@@ -136,8 +136,8 @@ fn void main()
 ```
 
 Caveats:
-- A task that never finishes keeps `run()` from returning; tasks aren't preempted, so one that computes
-  without yielding also holds its worker.
+- A task that never finishes keeps `run()` from returning, and one that computes without reaching a
+  check point (see [`check`](#check)) also holds its worker.
 - `run()` inside `run()` aborts, from a task or a `blocking()` job alike.
 - Wake-ups that only a plain thread would send don't count: `run()` reports `DEADLOCK` even if such a
   thread sends on a channel later. Wake-ups from `blocking()` jobs, timers and fds do count.
@@ -167,6 +167,35 @@ Caveats:
 - Outside any coroutine it is a contract violation: an abort in safe builds, undefined with `-O2`.
 - The task may continue on another worker, so don't yield inside `@pool` or while holding a std
   `Mutex`.
+
+### `check`
+
+```c3
+fn void check()
+```
+
+Yields if this task has run for about 10 ms without parking, so the other tasks on its worker get a
+turn; otherwise it returns at once, at the cost of one load. A watchdog thread that `run()` starts
+decides when: it looks at every worker each 5 ms, and backs off to 100 ms while they are all idle.
+
+```c3
+fn void crunch(long* total)
+{
+    for (long i = 0; i < 10_000_000; i++)
+    {
+        *total += i;
+        coro::check(); // cheap enough for every round
+    }
+}
+```
+
+Caveats:
+- The library checks too, wherever a call returns without parking: channel sends and receives,
+  `select`, `Lock.lock()`, `WaitGroup.wait()`, `read()`, `write()` and `accept()`. Each of them may
+  therefore yield, and the task may continue on another worker, as after any park.
+- Nothing stops a task from outside: a loop with no check point holds its worker for good.
+- After a quiet spell, a task can run up to about 110 ms before it is asked to yield.
+- Outside a task it does nothing.
 
 ### `sleep_ms`
 

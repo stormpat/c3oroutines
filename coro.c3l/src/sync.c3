@@ -27,6 +27,7 @@ fn void Lock.destroy(&self) => self.guard.destroy();
 *>
 fn void Lock.lock(&self)
 {
+	check(); // before taking it: a task that yields holding it would keep its waiters parked
 	self.guard.lock();
 	if (!self.locked)
 	{
@@ -89,6 +90,7 @@ fn void WaitGroup.done(&self) => self.add(-1);
 // Parks until the count is 0.
 fn void WaitGroup.wait(&self)
 {
+	check(); // a count already at 0 returns without parking
 	self.guard.lock();
 	if (!self.count)
 	{
