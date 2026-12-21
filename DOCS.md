@@ -639,7 +639,7 @@ fn sz? read(Fd fd, char[] buf)
 ```
 
 Reads up to `buf.len` bytes, parking while a non-blocking fd has no data, and returns how many it
-read; 0 means end of file.
+read; 0 means end of file, or an empty `buf`.
 
 ```c3
 fn void reader(CInt fd)
