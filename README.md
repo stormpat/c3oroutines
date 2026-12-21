@@ -111,18 +111,23 @@ Against Go on macOS and Linux, measured with `make bench` and `make bench-http-l
 ## Development
 
 ```sh
-make test          # tests at O0 and O2
-make test-linux    # tests on Linux x86_64 in Docker (emulated on Apple Silicon)
-make test-linux-arm64  # tests on Linux arm64 in Docker, native on Apple Silicon
-make test-tsan     # tests under ThreadSanitizer; run after changing the scheduler or a lock
-make test-asan     # tests under AddressSanitizer: use-after-free, heap overflows
-make stress        # run the tests 100 times; RUNS=, OPT=-O2, LOAD=load; also stress-linux(-arm64)
-make examples      # build and run every example
-make bench         # benchmarks against Go, writes bench/RESULTS.md; HTTP rows need wrk
-make bench-http    # only the HTTP rows, printed
-make bench-http-linux  # the HTTP rows on Linux arm64 in Docker, writes bench/RESULTS-linux.md
-make fmt           # format with c3fmt
+make test              # tests at O0 and O2
+make test-linux        # tests on Linux x86_64 in Docker
+make test-linux-arm64  # tests on Linux arm64 in Docker
+make test-tsan         # tests under ThreadSanitizer
+make test-asan         # tests under AddressSanitizer
+make stress            # run the tests 100 times
+make examples          # build and run every example
+make bench             # benchmarks against Go
+make bench-http        # only the HTTP rows, printed
+make bench-http-linux  # the HTTP rows on Linux arm64 in Docker
+make fmt               # format with c3fmt
 ```
+
+On Apple Silicon, `test-linux` is emulated and `test-linux-arm64` runs native. Run `test-tsan` after
+changing the scheduler or a lock. `stress` takes `RUNS=`, `OPT=-O2` and `LOAD=load`, and has Linux
+variants: `stress-linux` and `stress-linux-arm64`. `bench` writes bench/RESULTS.md and needs wrk for
+its HTTP rows; `bench-http-linux` writes bench/RESULTS-linux.md.
 
 A run that fails or hangs during `make stress` leaves its full log in `out/stress/<time>/run-N.txt`:
 the test output, commit, machine load and, for a hang, every thread's stack and the scheduler's
