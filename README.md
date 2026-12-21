@@ -2,7 +2,7 @@
 
 > [!WARNING]
 > Not for production use.
-
+>
 > This is a research project on how far you can drive CSP without compiler support and a GC.
 
 Go-style concurrency for [C3](https://c3-lang.org): tasks, channels, select, non-blocking I/O, timers and
