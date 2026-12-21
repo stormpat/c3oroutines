@@ -1020,7 +1020,7 @@ fn void where()
 | `coro::DEADLOCK` | `run()` found every remaining task parked for good |
 
 A stack only uses memory for the pages a task touches, so 64 KB of stack costs about one page per
-parked task.
+parked task: 4 KB on Linux and x86_64, 16 KB on Apple Silicon, where 100,000 parked tasks take 1.6 GB.
 
 ## Errors
 
