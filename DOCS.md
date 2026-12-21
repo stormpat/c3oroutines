@@ -140,7 +140,8 @@ Caveats:
   check point (see [`check`](#check)) also holds its worker.
 - `run()` inside `run()` aborts, from a task or a `blocking()` job alike.
 - Wake-ups that only a plain thread would send don't count: `run()` reports `DEADLOCK` even if such a
-  thread sends on a channel later. Wake-ups from `blocking()` jobs, timers and fds do count.
+  thread sends on a channel later. Wake-ups from `blocking()` jobs, timers and fds do count, and so
+  does a task in `wait_signal()`: `run()` then waits for a signal instead of reporting `DEADLOCK`.
 - If the OS refuses some worker threads, `run()` goes on with the ones it got.
 
 ### `yield`
