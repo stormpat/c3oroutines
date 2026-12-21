@@ -174,7 +174,7 @@ Caveats:
 fn void check()
 ```
 
-Yields if this task has run for about 10 ms without parking, so the other tasks on its worker get a
+Yields if this task has run for about 20 ms without parking, so the other tasks on its worker get a
 turn; otherwise it returns at once, at the cost of one load. A watchdog thread that `run()` starts
 decides when: it looks at every worker each 5 ms, and backs off to 100 ms while they are all idle.
 

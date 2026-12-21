@@ -15,7 +15,9 @@ import std::thread, std::time;
 
 const WATCH_MS @private = 5;
 const IDLE_WATCH_MS @private = 100;
-const PREEMPT_LOOKS @private = 2; // looks in a row: a task runs PREEMPT_LOOKS to PREEMPT_LOOKS + 1 times WATCH_MS
+// Looks in a row. The first look at a resumed task only notes it, so a slice is PREEMPT_LOOKS + 1 looks:
+// about 20 ms, as each wait of WATCH_MS oversleeps by about 2 ms on macOS and Linux.
+const PREEMPT_LOOKS @private = 2;
 
 Mutex watch_lock @private;
 ConditionVariable watch_wake @private;
@@ -28,7 +30,7 @@ fn void init_watchdog() @init @private
 }
 
 <*
- Yields if this task has run for about 10 ms without parking, so the other tasks on its worker get a
+ Yields if this task has run for about 20 ms without parking, so the other tasks on its worker get a
  turn. Call it in loops that compute for long without parking. Cheap when there is nothing to do: one
  load. Outside a task it does nothing.
 *>

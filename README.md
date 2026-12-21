@@ -53,7 +53,7 @@ or copy `coro.c3l` into your project's `lib/` and add `"coro"` to `dependencies`
   worker thread per CPU (the calling thread is one of them) and returns once every task is done.
   There is no main task: code after `run()` runs when all tasks have finished.
 - A task runs until it yields, parks (channel, lock, sleep, fd wait) or finishes. One that has run
-  for about 10 ms is asked to yield at its next check point: a channel, lock, `WaitGroup` or I/O call
+  for about 20 ms is asked to yield at its next check point: a channel, lock, `WaitGroup` or I/O call
   that didn't park, or `coro::check()`. Nothing forces it, so a loop without one holds its worker.
 - Each worker has its own run queue; idle workers steal half of a busy one's. A task may continue on a
   different worker after any park or yield.

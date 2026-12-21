@@ -13,7 +13,7 @@ These hold for every call; what holds for one call is in its caveats in DOCS.md.
   channels, `Lock` or atomics (DOCS.md, Memory model).
 - **Locks**: never hold a std `Mutex` across anything that parks; use `coro::Lock`.
 - **Long loops**: a loop that computes for long without parking holds its worker, and the tasks queued
-  on it wait. Call `coro::check()` in it: it yields once the task has run for about 10 ms.
+  on it wait. Call `coro::check()` in it: it yields once the task has run for about 20 ms.
 - **Blocking calls**: file I/O, DNS and other blocking calls hold their worker unless wrapped in
   `coro::blocking()`.
 - **Stack size**: 64 KB by default; `spawn_ptr()` takes a bigger one. Formatting is the big user: one
