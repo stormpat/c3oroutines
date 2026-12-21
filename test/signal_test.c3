@@ -74,6 +74,15 @@ fn void test_signal_out_of_range_fails() @test
 	assert(@catch(coro::wait_signal(65)) == vm::INVALID_ARGS);
 }
 
+// A call that fails on a bad number catches none of the others.
+fn void test_signal_bad_number_catches_nothing() @test
+{
+	assert(@catch(coro::wait_signal(libc::SIGHUP, 65)) == vm::INVALID_ARGS);
+	Sigaction old;
+	assert(libc::sigaction(libc::SIGHUP, null, &old) == 0);
+	assert(old.sa_handler == null, "SIGHUP is caught"); // SIG_DFL is 0
+}
+
 // Linux catches SIGPIPE; on the alternate stack a write to a closed peer near the stack end fails with
 // EPIPE instead of killing the process with no message.
 fn void test_sigpipe_handler_on_alt_stack() @test

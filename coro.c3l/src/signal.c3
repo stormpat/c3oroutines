@@ -35,6 +35,8 @@ fn CInt? wait_signal(CInt ...sigs)
 
 fn void? catch_all(CInt[] sigs) @private
 {
+	// All checked first, so a bad number catches none; not an assert: those are gone at O2.
+	foreach (sig : sigs) if (sig < 1 || sig > 64) return vm::INVALID_ARGS~;
 	sig_lock.lock();
 	defer sig_lock.unlock();
 	if (sig_fds[0] < 0)
@@ -52,7 +54,6 @@ fn void? catch_all(CInt[] sigs) @private
 	}
 	foreach (sig : sigs)
 	{
-		if (sig < 1 || sig > 64) return vm::INVALID_ARGS~; // not an assert: those are gone at O2
 		if (sig_caught & 1ul << (sig - 1)) continue;
 		// On the worker's alternate stack: the kernel's signal frame may not fit in what is left of a task's.
 		Sigaction sa = { .sa_handler = &on_signal, .sa_flags = (CInt)(libc::SA_RESTART | libc::SA_ONSTACK) };
