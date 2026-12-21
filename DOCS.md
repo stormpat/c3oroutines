@@ -860,8 +860,8 @@ Caveats:
 - Outside a task it returns a signal that is already waiting, or fails with `io::WOULD_BLOCK`; either
   way it has started catching `sigs`.
 - Signals stay caught for the life of the process.
-- Fails with `vm::INVALID_ARGS` for a signal number outside 1 to 64.
-- Signal numbers must be 1 to 63.
+- Fails with `vm::INVALID_ARGS` for a signal number outside 1 to 64, and with `io::UNKNOWN_ERROR` for
+  one the OS doesn't have or won't let a program catch, like `SIGKILL` or 64 on macOS.
 - Don't wait for `SIGSEGV`, `SIGBUS`, `SIGFPE` or `SIGILL`: a real fault then repeats forever at full
   CPU instead of crashing, and the stack overflow message is lost.
 
