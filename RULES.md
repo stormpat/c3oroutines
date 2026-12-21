@@ -29,6 +29,12 @@ These hold for every call; what holds for one call is in its caveats in DOCS.md.
   mapping). Raise it as root with `sysctl -w vm.max_map_count=1048576`, or permanently in
   `/etc/sysctl.d/`. In Docker or Kubernetes, set it on the host: containers can't. Go has no such cap:
   its runtime can grow and move goroutine stacks, which needs a GC that knows every pointer into them.
+- **Test with sanitizers**: tasks run in parallel and move between threads, so a race can hide until the
+  load changes. Run your tests with `c3c compile-test --sanitize=thread`, and again with
+  `--sanitize=address`. The library tells both about its task switches, so their reports point at your
+  code. A rare race may not show in one ThreadSanitizer run: run it several times. They catch races and
+  memory errors, not `tmem` or `@pool` misuse: a reset doesn't free the memory. On Linux, build with
+  `--cc clang` and clang's runtime installed; c3c 0.8.7 has no AddressSanitizer on Linux arm64.
 
 ## What goes wrong
 
