@@ -193,7 +193,7 @@ Caveats:
 - The library checks too, wherever a call returns without parking: channel sends and receives,
   `select`, `Lock.lock()`, `WaitGroup.wait()`, `read()`, `write()` and `accept()`. Each of them may
   therefore yield, and the task may continue on another worker, as after any park.
-- Nothing stops a task from outside: a loop with no check point holds its worker for good.
+- Nothing forces a task to yield: a loop with no check point holds its worker for good.
 - After a quiet spell, a task can run up to about 110 ms before it is asked to yield.
 - Outside a task it does nothing.
 

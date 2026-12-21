@@ -51,8 +51,8 @@ or copy `coro.c3l` into your project's `lib/` and add `"coro"` to `dependencies`
   worker thread per CPU (the calling thread is one of them) and returns once every task is done.
   There is no main task: code after `run()` runs when all tasks have finished.
 - A task runs until it yields, parks (channel, lock, sleep, fd wait) or finishes. One that has run
-  for about 10 ms is asked to yield at its next check point: a channel, lock or I/O call that didn't
-  park, or `coro::check()`. Nothing stops it from outside, so a loop without one holds its worker.
+  for about 10 ms is asked to yield at its next check point: a channel, lock, `WaitGroup` or I/O call
+  that didn't park, or `coro::check()`. Nothing forces it, so a loop without one holds its worker.
 - Each worker has its own run queue; idle workers steal half of a busy one's. A task may continue on a
   different worker after any park or yield.
 - An idle worker becomes the poller: it waits in kqueue (macOS) or epoll (Linux) for the nearest timer
@@ -104,7 +104,8 @@ Against Go on macOS and Linux, measured with `make bench` and `make bench-http-l
 
 ## Not done yet
 
-- No preemption from outside, unlike Go: a loop that never reaches a check point holds its worker.
+- No forced preemption, unlike Go: a task yields only at `coro::check()` or a library call, so a loop
+  without one holds its worker.
 - Stacks don't grow; give `spawn_ptr()` a bigger `stack_size` for deep recursion or big locals.
 - Freed stacks go back to the OS only when `run()` returns, so the mapping count stays at its peak.
 

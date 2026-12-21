@@ -1,8 +1,9 @@
 <*
- Preemption at check points. A watchdog thread looks at every worker each WATCH_MS; a worker that has
- run the same task for PREEMPT_MS gets its preempt flag set, and that task yields at its next check().
+ Preemption at check points. A watchdog thread looks at every worker each WATCH_MS; a worker found
+ running the same task PREEMPT_LOOKS times in a row gets its preempt flag set, and that task yields at
+ its next check().
  The library calls check() where an operation returns without parking; a task that computes in a loop
- calls it itself. Tasks are never stopped from outside: a task stopped inside malloc() or holding a
+ calls it itself. Tasks are never stopped by force: a task stopped inside malloc() or holding a
  lock would deadlock its thread.
 
  While no worker runs a task the watchdog doubles its sleep up to IDLE_WATCH_MS, like Go's sysmon, so an
