@@ -73,3 +73,15 @@ fn void test_signal_out_of_range_fails() @test
 	assert(@catch(coro::wait_signal(0)) == vm::INVALID_ARGS);
 	assert(@catch(coro::wait_signal(65)) == vm::INVALID_ARGS);
 }
+
+// Linux catches SIGPIPE; on the alternate stack a write to a closed peer near the stack end fails with
+// EPIPE instead of killing the process with no message.
+fn void test_sigpipe_handler_on_alt_stack() @test
+{
+	$if env::LINUX:
+		Sigaction old;
+		assert(libc::sigaction(libc::SIGPIPE, null, &old) == 0);
+		assert(old.sa_handler != null, "no SIGPIPE handler"); // SIG_DFL is 0
+		assert(old.sa_flags & (CInt)libc::SA_ONSTACK, "SIGPIPE handler not on the alt stack");
+	$endif
+}

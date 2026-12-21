@@ -26,7 +26,7 @@ int coro_poll_init(void)
 {
 	struct sigaction old;
 	if (!sigaction(SIGPIPE, NULL, &old) && old.sa_handler == SIG_DFL) {
-		struct sigaction sa = { .sa_handler = on_sigpipe, .sa_flags = SA_RESTART };
+		struct sigaction sa = { .sa_handler = on_sigpipe, .sa_flags = SA_RESTART | SA_ONSTACK };
 		sigemptyset(&sa.sa_mask);
 		sigaction(SIGPIPE, &sa, NULL);
 	}
