@@ -201,7 +201,7 @@ fn void blocking(CoroFn func, void* arg)
 
 Runs `func(arg)` on a pool thread and returns when it has finished; the task is parked meanwhile, so
 the call doesn't hold a worker. Use it for anything that blocks and can't be polled: file I/O, DNS,
-a C database client, std's `thread::sleep_ms`. Pool threads start as needed, up to 64, and live until
+a C database client, std's `thread::sleep_ms`. Pool threads start as needed, up to 1,024, and live until
 the process exits.
 
 ```c3
@@ -240,8 +240,10 @@ Caveats:
 - It can't be stopped. A timeout can only stop waiting for it: run it in its own task and wait on a
   channel with `recv_timeout()` (`examples/query_timeout.c3`).
 - Fd deadlines don't reach a call running here.
-- With 64 jobs running, more jobs wait for a free thread, so jobs that wait on each other can
-  deadlock. `run()` can't detect that, or a job that never returns: it waits for them silently.
+- At most 1,024 jobs run at once; more wait for a free thread. Jobs that wait on each other can then
+  hang for good: 1,024 jobs blocked on reads whose writers are jobs still in the queue.
+- While a job runs, `run()` never reports a deadlock: it can't tell a slow job from a stuck one. A job
+  that never returns hangs `run()` silently, as a goroutine stuck in a system call does in Go.
 - Outside a task, or if no pool thread can be started, `func` runs right away on the calling thread.
 - Each job runs in its own `@pool`: its `tmem` allocations end with it.
 

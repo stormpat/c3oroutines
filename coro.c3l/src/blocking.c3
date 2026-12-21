@@ -9,7 +9,7 @@
 module coro;
 import std::thread;
 
-const int MAX_POOL_THREADS @private = 64;
+const int MAX_POOL_THREADS @private = 1024; // idle ones cost little: their stacks and temp pools are mostly untouched
 
 struct Job @private
 {
