@@ -1,7 +1,9 @@
 # c3oroutines
 
 > [!WARNING]
-> Alpha quality: the API may change. Not for production use.
+> Not for production use.
+
+> This is a research project on how far you can drive CSP without compiler support and a GC.
 
 Go-style concurrency for [C3](https://c3-lang.org): tasks, channels, select, non-blocking I/O, timers and
 deadlines on a work-stealing scheduler. Also a thread pool for blocking calls, signal handling, and a
