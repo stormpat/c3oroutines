@@ -1,5 +1,5 @@
 module chan_test;
-import coro @public, coro::chan; // @public: the parked counts
+import std::core::mem::vm, coro @public, coro::chan; // @public: the parked counts
 
 alias IntChan = Chan{int};
 
@@ -82,4 +82,14 @@ fn void test_huge_capacity_fails() @test
 {
 	Chan{long} big;
 	assert(@catch(big.init(((sz)1 << 61) + 1)) == mem::OUT_OF_MEMORY);
+}
+
+// A capacity too big to allocate fails instead of aborting inside calloc.
+fn void test_init_fails_on_bad_capacity() @test
+{
+	IntChan ch;
+	assert(@catch(ch.init(-1)) == vm::INVALID_ARGS);
+	$if !env::ADDRESS_SANITIZER: // ASan aborts on a huge calloc by default
+		assert(@catch(ch.init(sz::max / 8)) == mem::OUT_OF_MEMORY);
+	$endif
 }

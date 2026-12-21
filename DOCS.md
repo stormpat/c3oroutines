@@ -287,7 +287,8 @@ fn void? Chan.init(&self, sz capacity = 0)
 ```
 
 Sets up the channel. Capacity 0 is unbuffered: a send waits until a receiver takes the value. With a
-capacity, up to that many values wait in the buffer without a receiver.
+capacity, up to that many values wait in the buffer without a receiver. Fails with `mem::OUT_OF_MEMORY`
+when the buffer can't be allocated, and `vm::INVALID_ARGS` for a negative capacity.
 
 ```c3
 fn void main()

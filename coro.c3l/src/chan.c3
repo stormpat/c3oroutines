@@ -8,7 +8,7 @@
  takes the others off their queues when it wakes.
 *>
 module coro;
-import std::thread;
+import std::thread, std::core::mem::vm;
 
 <*
  One operation for select(). Make it with Chan.send_case() or Chan.recv_case().
@@ -100,10 +100,12 @@ struct ChanCore @private
 
 fn void? ChanCore.init(&self, sz size, sz cap)
 {
+	if (cap < 0) return vm::INVALID_ARGS~;
 	if (size && cap > sz::max / size) return mem::OUT_OF_MEMORY~; // size * cap would wrap to a small buffer
 	*self = { .size = size, .cap = cap };
+	if (cap) self.buf = alloc::calloc_try(mem, size * cap)!; // mem::calloc() aborts instead
+	defer catch mem::free(self.buf);
 	self.lock.init()!;
-	if (cap) self.buf = mem::calloc(size * cap);
 }
 
 fn void ChanCore.free(&self)
