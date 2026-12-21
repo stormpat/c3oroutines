@@ -326,3 +326,14 @@ fn void test_deadline_before_implicit_register() @test
 	coro::run()!!;
 	assert(r.err == coro::TIMEOUT, "got %s", r.err);
 }
+
+// A negative fd, say from a failed accept, is ignored: it used to write before the fd array at O2.
+fn void test_deadline_on_negative_fd() @test
+{
+	CInt[2] fds;
+	open_pipe(&fds); // so the fd array exists
+	defer close_pipe(&fds);
+	coro::set_deadline(-1, after_ms(5));
+	coro::set_read_deadline(-1, (Clock)0);
+	assert(@atomic_load(coro::timer_count) == 0);
+}

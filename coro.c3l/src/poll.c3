@@ -356,11 +356,9 @@ fn void set_write_deadline(Fd fd, Clock at) => set_deadlines(fd, at, false, true
 *>
 fn void set_deadline(Fd fd, Clock at) => set_deadlines(fd, at, true, true);
 
-<*
- @require fd >= 0 : "a deadline on a negative fd"
-*>
 fn void set_deadlines(Fd fd, Clock at, bool read, bool write) @private
 {
+	if (fd < 0) return; // a contract is gone at O2, and desc(-1) would write before the array
 	sched_lock.lock();
 	defer sched_lock.unlock();
 	PollDesc* d = desc(fd);

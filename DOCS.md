@@ -743,6 +743,7 @@ Caveats:
 - A deadline stays until changed, or until `coro::close()` or `nonblock()` on the fd; set it after
   `nonblock()`.
 - A call that can complete without waiting still does after the deadline.
+- A negative fd is ignored.
 - `connect()` and `blocking()` jobs run on pool threads, out of a deadline's reach.
 
 ## TCP
