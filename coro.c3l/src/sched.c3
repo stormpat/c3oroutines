@@ -384,9 +384,12 @@ fn int worker(void* arg) @private
 	while (true)
 	{
 		Coro* c;
+		// The last task ran a whole slice, so timers and fds may be overdue: 61 slices would be ~1.3 s.
+		bool hot = @atomic_load(me.preempt, RELAXED);
 		// Every 61 rounds look at the shared queue, timers and fds, then this worker's queue, so neither
 		// a busy worker nor a pair of tasks readying each other through next can starve them.
 		if (++ticks % 61 == 0) c = check_shared() ?: me.pop_queue();
+		if (!c && hot) c = check_shared(); // falls through to pop(), so next still runs
 		if (!c) c = me.pop();
 		if (!c) c = find_work(me);
 		if (!c) return 0;

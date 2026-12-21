@@ -88,5 +88,29 @@ fn void test_spin_after_idle_yields() @test
 	assert(spun_ms < 500, "spun %d ms", spun_ms);
 }
 
+// A worker busy with a check() loop still fires timers: they used to wait 61 slices, about 1.3 s.
+long worst_ms;
+
+fn void sleep_then_stop()
+{
+	for (int i = 0; i < 5; i++)
+	{
+		Clock start = clock::now();
+		coro::sleep_ms(10);
+		worst_ms = max(worst_ms, (long)(clock::now() - start) / 1_000_000);
+	}
+	stopper();
+}
+
+fn void test_timer_fires_next_to_check_loop() @test
+{
+	stop = false;
+	worst_ms = 0;
+	coro::spawn(&spin_with_check)!!;
+	coro::spawn(&sleep_then_stop)!!;
+	coro::run(1)!!;
+	assert(worst_ms < 200, "sleep_ms(10) took %d ms", worst_ms);
+}
+
 // Outside a task check() does nothing.
 fn void test_check_outside_task() @test => coro::check();
