@@ -64,6 +64,17 @@ bench:
 bench-http:
 	./bench/http.sh
 
+# The HTTP rows on Linux arm64 in Docker, written to bench/RESULTS-linux.md. Go and wrk are installed per run.
+bench-http-linux:
+	docker run --rm --platform linux/arm64 -v "$(CURDIR)":/src -w /src c3oroutines-linux-arm64 sh -c '\
+		apt-get update -qq >/dev/null && apt-get install -y -qq wrk golang-go curl procps ca-certificates >/dev/null 2>&1; \
+		echo "# HTTP on Linux"; echo; \
+		echo "Linux arm64 in Docker on an Apple M1 Pro, $$(nproc) CPUs, $$(date +%Y-%m-%d) (make bench-http-linux)."; echo; \
+		GOTOOLCHAIN=auto bench/http.sh 2>&1 | grep -v "^go: download"; echo; \
+		echo "Same servers and wrk settings as bench/RESULTS.md. Linux is faster for both servers than macOS, and"; \
+		echo "wrk no longer caps them, so the gap between the two shows."' > bench/RESULTS-linux.md
+	cat bench/RESULTS-linux.md
+
 fmt:
 	c3fmt -i $(SRC)
 
@@ -73,4 +84,4 @@ fmt-check:
 clean:
 	rm -rf build out
 
-.PHONY: test test-tsan test-asan test-x64 test-linux test-linux-arm64 stress stress-linux stress-linux-arm64 echo examples bench bench-http fmt fmt-check clean
+.PHONY: test test-tsan test-asan test-x64 test-linux test-linux-arm64 stress stress-linux stress-linux-arm64 echo examples bench bench-http bench-http-linux fmt fmt-check clean

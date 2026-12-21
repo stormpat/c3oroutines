@@ -190,14 +190,14 @@ Compared with Go 1.27 on an M1 Pro (`make bench`, full table in [bench/RESULTS.m
 
 | Benchmark | c3oroutines | Go |
 |---|---|---|
-| Spawn a task | 0.31 µs | 0.27 µs |
-| Channel ping-pong | 244 ns | 251 ns |
-| Memory per parked task | 10.4 KB | 2.7 KB |
-| 100k tasks sleeping 10 ms | 372 ms | 40 ms |
-| CPU scaling, all cores | 5.9x | 6.1x |
-| TCP echo | 116k/s | 135k/s |
-| HTTP `GET /`, wrk | 141k/s | 151k/s |
-| HTTP CPU per request | 26.1 µs | 20.8 µs |
+| Spawn a task | 0.21 µs | 0.28 µs |
+| Channel ping-pong | 250 ns | 242 ns |
+| Memory per parked task | 15.0 KB | 2.7 KB |
+| 100k tasks sleeping 10 ms | 400 ms | 40 ms |
+| CPU scaling, all cores | 5.9x | 6.0x |
+| TCP echo | 118k/s | 138k/s |
+| HTTP `GET /`, wrk | 143k/s | 146k/s |
+| HTTP CPU per request | 24.8 µs | 23.6 µs |
 
 Each task's stack is a separate mapping with a guard page, so a fresh task costs one 16 KB page and a
 page fault. With reused stacks, the 100k-sleeps run takes about 55 ms.
@@ -206,6 +206,10 @@ The TCP echo clients are tasks too, so every round trip crosses the runtime twic
 `wrk` as the client, on the same machine, so both servers run close to its limit and the CPU time each
 server spends per request shows the real difference. Parsing a JSON body barely changes either
 (`POST /json` in RESULTS.md).
+
+On Linux (arm64 in Docker, 8 CPUs) both servers are faster and wrk no longer caps them, so the gap
+shows: `GET /` runs at 309k/s for c3oroutines and 513k/s for Go, at 12.9 and 7.1 µs CPU per request
+([bench/RESULTS-linux.md](bench/RESULTS-linux.md)).
 
 ## Not done yet
 
@@ -225,6 +229,7 @@ make stress        # run the tests 100 times; RUNS=, OPT=-O2, LOAD=load; also st
 make examples      # build and run every example
 make bench         # benchmarks against Go, writes bench/RESULTS.md; HTTP rows need wrk
 make bench-http    # only the HTTP rows, printed
+make bench-http-linux  # the HTTP rows on Linux arm64 in Docker, writes bench/RESULTS-linux.md
 make fmt           # format with c3fmt
 ```
 
