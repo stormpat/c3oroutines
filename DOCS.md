@@ -109,7 +109,7 @@ Caveats:
 fn void? run(int workers = 0)
 ```
 
-Runs every task on `workers` threads until none is left, then returns. 0 means one worker per CPU.
+Runs every task on `workers` threads until none is left, then returns. 0 or less means one worker per CPU.
 The calling thread is one of the workers, so `run()` blocks it. There is no main task as in Go: code
 after `run()` runs once every task has finished, and `run()` can be called again for new tasks.
 
