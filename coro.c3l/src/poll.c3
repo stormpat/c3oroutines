@@ -97,7 +97,7 @@ fn void add_timer_at(Proc* p, Timer t) @private
 	atomic::fetch_add(&timer_count, (usz)1);
 	if (!t.c) atomic::fetch_add(&fd_timers, (usz)1);
 	p.timers.push(t);
-	p.note_first();
+	note_first(p);
 	// A poller that scanned this heap before the push set polling first, so we see it and wake it.
 	if (@atomic_load(polling) && t.at < @atomic_load(poll_until)) poll_wake();
 }
@@ -116,7 +116,7 @@ fn void remove_timer(Proc* p, Timer key) @private
 		// Sift it to the root as if it were due first, then pop it. std's remove_at breaks the heap.
 		for (sz j = i; j > 0; j = (j - 1) / 2) p.timers.heap.swap(j, (j - 1) / 2);
 		(void)p.timers.pop();
-		p.note_first();
+		note_first(p);
 		atomic::fetch_sub(&timer_count, (usz)1);
 		if (!key.c) atomic::fetch_sub(&fd_timers, (usz)1);
 		// A poller sleeping until this timer would keep run() waiting for nothing.
@@ -463,11 +463,11 @@ fn void drop_fd_timers() @private
 }
 
 // Publishes when p's earliest timer is due. Called with p.lock held, after each change to p.timers.
-fn void Proc.note_first(&self) @private
+fn void note_first(Proc* p) @private
 {
 	Clock at = clock::FAR_FUTURE;
-	if (try t = self.timers.first()) at = t.at;
-	@atomic_store(self.first, at);
+	if (try t = p.timers.first()) at = t.at;
+	@atomic_store(p.first, at);
 }
 
 // Queues every task whose timer has expired, from all workers' heaps, on this worker.
@@ -498,7 +498,7 @@ fn void fire_timers() @private
 			t.c.claimed = true; // a select() waker now leaves it to us
 			due.push(t.c);
 		}
-		p.note_first();
+		note_first(p);
 		p.lock.unlock();
 	}
 	if (fired) atomic::fetch_sub(&timer_count, fired);
