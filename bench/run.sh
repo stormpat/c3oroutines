@@ -36,10 +36,10 @@ row() {
 	echo
 	echo "- **Spawn**: start and finish one task, 200k tasks spawned by a task that yields every 100. Lower is better."
 	echo "- **Ping-pong**: one round trip between two tasks over unbuffered channels, 500k rounds. Lower is better."
-	echo "- **Mem/task**: peak RSS growth per task, with 100k tasks parked on a channel. Lower is better."
+	echo "- **Mem/task**: peak RSS growth per task, with 100k tasks parked on a channel. Lower is better. A fresh task's stack touches one 16 KB page on macOS; the number varies from run to run."
 	echo "- **100k sleeps**: wall time for 100k tasks that each sleep 10 ms. Lower is better; 10 ms is the floor. Mostly fresh stack memory: one page fault and one guard mprotect per task; with stacks reused from an earlier run, c3oroutines takes ~55 ms."
 	echo "- **CPU scale**: 32 x fib(30) on one worker divided by the same on all cores. Higher is better."
-	echo "- **TCP echo**: 32-byte round trips per second, 50 clients x 2000 over localhost. Higher is better."
+	echo "- **TCP echo**: 32-byte round trips per second, 50 clients x 2000 over localhost. Higher is better. The clients are tasks too, so every round trip crosses the runtime twice."
 	echo
 	echo "All tasks run on every core (c3oroutines: one worker per CPU; Go: default GOMAXPROCS)."
 	if command -v wrk > /dev/null; then
@@ -52,6 +52,8 @@ row() {
 		echo "so the servers likely run at wrk's limit: CPU/req, the server's CPU time per request, shows the cost."
 		echo "\`GET /\` answers a fixed text; \`POST /json\` parses bench/order.json into a struct and answers a JSON"
 		echo "summary. Both servers parse HTTP the same minimal way (bench/c3/httpd.c3, bench/go/http)."
+		echo
+		echo "On Linux both servers are faster and wrk no longer caps them: see bench/RESULTS-linux.md."
 	fi
 } > bench/RESULTS.md
 cat bench/RESULTS.md

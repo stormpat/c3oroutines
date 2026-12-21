@@ -2,8 +2,7 @@
 
 Every public call in the `coro` module, grouped by what it is for. Each entry says what the call does,
 shows it in use, and lists its caveats. The rules that cut across every call (stack size, memory,
-`@pool`, std `Mutex`, blocking calls, many tasks on Linux) are in the README under
-[Rules to know](README.md#rules-to-know).
+`@pool`, std `Mutex`, blocking calls, many tasks on Linux) are in [RULES.md](RULES.md).
 
 ```c3
 import coro, coro::chan; // coro::chan only for Chan{T}
@@ -63,7 +62,7 @@ Caveats:
 - The stack is 64 KB. For more, use `spawn_ptr()`.
 - The function can't return an optional (`int?`): handle the fault inside, or send it over a channel.
 - Fails with a `vm::` fault when the stack can't be mapped; on Linux that is usually the mapping limit
-  (README, Rules to know).
+  ([RULES.md](RULES.md), Many tasks on Linux).
 
 ### `spawn_ptr`
 
